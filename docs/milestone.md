@@ -1,5 +1,26 @@
 # Milestones
 
+## Product goal and roadmap — updated 2026-12-06
+
+Build a security investigation tool that combines eBPF runtime signals with
+Langfuse traces or instrumented agent-application traces. An investigator should
+be able to follow an agent run and its tool calls alongside observed process,
+file-permission, and outbound TCP activity, inspect the supporting evidence,
+and understand unexpected behavior and visibility gaps in one place.
+
+Application traces describe reported application activity; kernel observations
+provide independent runtime evidence. Correlation must show its basis and
+uncertainty rather than treating temporal proximity as proof of causation.
+The tool observes, investigates, and produces findings; enforcement is out of
+scope. Raw prompts, tool payloads, file contents, and credentials are excluded
+by default.
+
+Milestones 1–4 retain their historical evidence below. Milestone 5 remains in
+progress; milestones 6–10 are planned, not implemented or verified. Complete
+one agreed step at a time. Docker Desktop remains the primary environment;
+Docker-native discovery comes first, followed by local Kubernetes discovery
+validation; production Kubernetes packaging and shared database serving are deferred.
+
 ## Milestone 1: Docker OOM debugging demo — complete
 
 The demo Python service runs in a container with a 64 MiB memory limit. A 1 GiB allocation request causes the Linux kernel to kill the process.
@@ -315,46 +336,139 @@ counts rather than guaranteeing every event width or conversion workload fits.
 The rebuilt live dashboard revalidated existing staging/Parquet batches and
 reported zero new records on retry, retaining all 50,418 database records.
 
-## Milestone 6: Agent packaging
+## Milestone 6: Native workload discovery and runtime attribution
 
-Package the agent as a dedicated Docker image and prepare a Kubernetes DaemonSet manifest.
-
-**Success criteria**
-
-1. The agent image observes host events without being embedded in application images.
-2. The DaemonSet schedules one agent per eligible Kubernetes node.
-3. The manifest documents its host mounts and required capabilities.
-
-## Future work
-
-### Platform-backed anomaly detection
-
-Evaluate platform-backed anomaly scoring when the local analytical workflow
-needs a shared service. Follow [the datastore decision](datastore.md); no
-platform-backed anomaly engine has been selected or validated.
+Discover existing and newly created workloads through platform-native APIs,
+without application instrumentation, per-workload registration, or custom labels.
+Implement Docker Engine discovery against the existing lab first, then validate
+Kubernetes discovery on a local cluster. See [the current manual-selection
+failure mode](process-noise.md#known-assumption-manually-maintained-container-identity).
 
 **Success criteria**
 
-1. The platform receives normalized runtime-security events.
-2. An anomaly detector scores at least one low-cardinality event-rate feature.
-3. The detector result can be correlated with the underlying security events.
+1. Docker discovery combines an initial inventory, lifecycle events, and periodic
+   reconciliation. Handle reconnects, replacements, and multiple instances;
+   limited event history must not be treated as a durable discovery log.
+2. Kubernetes discovery uses standard client list/watch behavior for Pods and
+   relevant owning controllers, including reconnection and relisting. Inspect
+   and reuse pinned Tetragon metadata enrichment where sufficient before adding
+   a separate watcher.
+3. Retain platform/host identity, instance identity (Docker ID or Pod UID and
+   runtime container ID), and process execution identity. Group workloads using
+   existing Compose labels or Kubernetes owner references where available.
+   Standalone containers/Pods remain discoverable without an invented logical
+   application identity. Retain historical mappings for delayed events.
+4. Record Kubernetes service accounts as security context, not unique workload
+   identity. Discovery uses narrowly scoped metadata access; Vector and the UI
+   do not receive Docker socket access by default.
+5. New workloads require no manual ID refresh or service recreation. Test
+   startup discovery, replacement, replicas, short-lived instances, and API
+   outages. Surface stale/failed discovery and ambiguous or unmatched evidence;
+   document measured discovery gaps rather than silently discarding evidence.
+6. Discovery is distinct from collection coverage: require one functioning
+   Tetragon collector per observed Linux node and validate policies against
+   intended interpreters and tool subprocesses. Verify attribution and coverage
+   with fresh probes, including an unrelated workload, and measure resource use.
 
-### Application and kernel telemetry correlation
+## Milestone 7: Minimal Langfuse and eBPF investigation demo
 
-Correlate application logs, traces, and metrics with kernel events. Vector normalizes and enriches the event stream; a later platform retains the enriched data and supports cross-event investigation.
+Combine Langfuse traces from a sandboxed agent application with runtime evidence
+in one investigation view before designing cross-source detections. Begin with
+one agent run at a time, one tool subprocess, a fake-file check, and a local TCP
+attempt. Juice Shop remains available as the existing pipeline acceptance workload.
+Inspect actual Langfuse export schemas and access options before choosing the
+integration path; a generic multi-provider framework is not required.
 
 **Success criteria**
 
-1. Application telemetry and kernel events share workload identity through container or cgroup metadata.
-2. Application logs include trace context and an application or agent run identifier.
-3. A bounded correlation maps an application or agent run to kernel events from the same workload and time window.
+1. Capture trace/run identity, span or observation identity, parent relationships,
+   agent/version, tool name, start/end times, and available workload identity.
+   Exclude raw prompts, tool arguments/results, and credentials by default.
+2. Define an application-to-runtime identity bridge using verified workload and
+   process execution identities. Kernel events do not natively contain run IDs;
+   workload/time proximity alone remains a candidate association, not causation.
+3. Import traces alongside original runtime evidence with source identifiers and
+   duplicate-safe retry. Keep missing context explicit.
+4. Select one run in the UI and inspect its spans/tool calls alongside process,
+   file-permission, and TCP-attempt records. Show the correlation basis and
+   uncertain or unmatched events without forcing attribution.
+5. Reproduce the single-run demo and verify associations against known actions.
+   Document freshness and collection limits; concurrent-run accuracy is a
+   Milestone 9 gate, not a claim of this minimal demo.
 
-### AI agent runtime monitoring
+## Milestone 8: Explainable security detections
 
-Correlate agent runtime telemetry with kernel events to detect unexpected data and network access by an AI agent.
+Build explicit rules using verified application context and runtime evidence.
+Start with a designated fake-secret permission check, an unexpected outbound TCP
+attempt, and a bounded file-to-network sequence. Add a cross-source rule such as
+network activity associated with a tool whose declared purpose requires only
+local files; declared purpose is application context, not kernel evidence.
 
 **Success criteria**
 
-1. Agent runtime telemetry identifies the agent, run, tool, and workload without collecting raw prompt or tool payloads by default.
-2. Kernel events can be correlated to the agent workload and a bounded time window.
-3. The system detects at least one unexpected outbound destination or file-access pattern.
+1. Findings include rule ID/version, severity and rationale, workload/process
+   identity, available run/span context, and links to supporting source records.
+2. Every rule has triggering and benign tests. Missing traces or uncertain
+   attribution remain unknown; absence of a span is not proof of maliciousness.
+3. Distinguish permission checks from completed reads, TCP attempts from
+   established sessions, and suspicious sequences from proven exfiltration.
+4. Reprocessing evidence does not duplicate findings. Record evaluation windows
+   and make late or incomplete evidence visible.
+5. Findings are queryable in DuckDB and inspectable with their application and
+   kernel context in the local UI. External notifications are not prerequisites.
+
+## Milestone 9: Attack evaluation and correlation hardening
+
+Evaluate the unified tool with reproducible benign and suspicious agent runs,
+then harden correlation beyond the isolated-run demo. Use disposable fake
+secrets and a local receiver. Kernel activity alone does not prove prompt injection.
+
+**Success criteria**
+
+1. A scenario runner records ground truth, scenario/run identity, timing, expected
+   behavior, and application-side outcomes separately from detector results.
+   Include an untrusted-input scenario and benign activity with similar signals.
+2. Test overlapping runs in one workload, replicas, tool subprocesses, PID reuse,
+   clock offsets, missing/partial spans, delayed/out-of-order arrivals, and
+   trace-source outages. Ambiguous or unmatched events stay visible.
+3. Follow a run through its tool spans, process ancestry, file checks, network
+   attempts, and findings; navigate back to original evidence and see gaps.
+4. Report detected/missed scenarios, false positives, incorrect correlations,
+   and unassigned events against ground truth. Repeated scenarios must not mix
+   prior runs into evaluation results.
+5. Measure trace ingestion/correlation and detection delays, separating event
+   arrival, manual import, and rule execution. Measure added resource use and
+   avoid real-time claims based only on batch demonstrations.
+
+## Milestone 10: Measured portfolio release
+
+Package a reproducible local demonstration of the unified investigation tool,
+with evidence supporting its security and performance claims.
+
+**Success criteria**
+
+1. A fresh Docker Desktop setup reproduces a benign run, a suspicious run, the
+   combined investigation timeline, and evidence-linked findings.
+2. Publish an architecture diagram, threat model, coverage matrix, sanitized
+   sample evidence, and a short walkthrough explaining the design tradeoffs.
+3. Report workload overhead, collector/tool resource use, event loss under the
+   tested conditions, query latency, detection delay, and correlation accuracy
+   with reproducible methods and dataset sizes.
+4. Document limitations: hook semantics, collection scope, discovery gaps,
+   batch freshness, trace trust, concurrent-run ambiguity, and retention.
+   Every resume claim maps to implemented behavior and recorded validation.
+5. Keep credentials, local state, and sensitive runtime captures outside Git.
+   No cloud resizing, public deployment, or additional paid service is required.
+
+## Deferred work
+
+- Enforcement: excluded from this roadmap.
+- Production Kubernetes packaging: local Kubernetes discovery/collector setup
+  needed for Milestone 6 is in scope; broader deployment hardening is deferred.
+  Retain one host-level Tetragon collector per node.
+- Statistical anomaly detection: evaluate explainable baselines after labeled
+  scenarios and benign comparisons establish detection quality.
+- Shared analytical serving or ClickHouse: revisit only when measured ingestion
+  or multi-user query requirements exceed the local DuckDB workflow.
+- Additional kernel signals, DNS/domain attribution, and further trace providers:
+  select based on demonstrated investigation gaps rather than collecting by default.
