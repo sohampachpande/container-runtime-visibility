@@ -155,6 +155,11 @@ def ingest_batch(source, parquet_dir, database):
                 inserted_rows BIGINT NOT NULL,
                 imported_at TIMESTAMPTZ DEFAULT current_timestamp
             )''')
+            retention = connection.execute(
+                "SELECT count(*) FROM information_schema.tables WHERE table_name = 'retention_state'").fetchone()[0]
+            cutoff = None
+            if retention:
+                cutoff = connection.execute('SELECT max(cutoff) FROM retention_state').fetchone()[0]
             existing = connection.execute(
                 'SELECT batch_id FROM imported_batches WHERE batch_id = ?', [batch_id]).fetchone()
             inserted = 0
@@ -168,7 +173,8 @@ def ingest_batch(source, parquet_dir, database):
                         SELECT min(file_row_number)
                         FROM read_parquet(?, file_row_number = true)
                         GROUP BY event_id)
-                    ON CONFLICT DO NOTHING''', [str(parquet), str(parquet)])
+                    AND (?::TIMESTAMPTZ IS NULL OR event_time >= ?::TIMESTAMPTZ)
+                    ON CONFLICT DO NOTHING''', [str(parquet), str(parquet), cutoff, cutoff])
                 inserted = connection.execute('SELECT count(*) FROM events').fetchone()[0] - count_before
                 connection.execute('INSERT INTO imported_batches VALUES (?, ?, ?, ?, current_timestamp)',
                                    [batch_id, parquet.name, rows, inserted])

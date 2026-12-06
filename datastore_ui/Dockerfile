@@ -5,7 +5,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app
 COPY requirements-datastore.txt ./
 COPY datastore_ui/requirements.txt ./datastore_ui/requirements.txt
 RUN pip install --no-cache-dir -r datastore_ui/requirements.txt
-COPY scripts/ingest_events.py ./scripts/ingest_events.py
+COPY scripts/ingest_events.py scripts/retain_events.py ./scripts/
 COPY datastore_ui ./datastore_ui
 
 EXPOSE 8501

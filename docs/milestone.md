@@ -15,8 +15,9 @@ The tool observes, investigates, and produces findings; enforcement is out of
 scope. Raw prompts, tool payloads, file contents, and credentials are excluded
 by default.
 
-Milestones 1–4 retain their historical evidence below. Milestone 5 remains in
-progress; milestones 6–10 are planned, not implemented or verified. Complete
+Milestones 1–4 retain their historical evidence below. Milestone 5 is complete
+for the bounded local-lab scope and manual TTL agreed below; milestones 6–10
+are planned, not implemented or verified. Complete
 one agreed step at a time. Docker Desktop remains the primary environment;
 Docker-native discovery comes first, followed by local Kubernetes discovery
 validation; production Kubernetes packaging and shared database serving are deferred.
@@ -240,6 +241,15 @@ kills or automatic restarts. Measured memory was about 75 MiB for Tetragon,
 
 ## Milestone 5: Security event coverage and searchable storage
 
+**Current status — complete for the agreed local-lab scope, 2026-12-06.**
+The user accepted manual seven-day staging TTL instead of continuous retention
+coordination. Preview/apply pauses Vector and the UI, expires only staging files
+inactive for more than seven days, and restores previously running services.
+Unimported expired staging can be lost by design. Datastore retention is separate.
+The dated evidence below records the earlier gaps and their resolution; this is
+not automatic expiry, a hard disk quota, production-capacity acceptance, or
+whole-host power-loss durability.
+
 Collect process execution, sensitive-file access, and network connections through
 one shared Vector pipeline, then retain the events in a queryable datastore.
 OOM collection is removed from this milestone; the original OOM exercise remains
@@ -335,6 +345,49 @@ extra/missing records. No memory limits were raised; this bounds validation row
 counts rather than guaranteeing every event width or conversion workload fits.
 The rebuilt live dashboard revalidated existing staging/Parquet batches and
 reported zero new records on retry, retaining all 50,418 database records.
+
+**Additional offline acceptance — 2026-12-06; milestone still in progress**
+
+Manual, preview-first retention now expires native rows and wholly expired
+UI-owned capture/Parquet batches after the UI/importer is stopped. A transactional
+retention cutoff prevents replay from resurrecting expired rows; active Vector
+staging remains untouched. All 33 Python/UI tests pass on macOS ARM64/Python
+3.12 with pinned DuckDB 1.4.1, including actual importer SIGKILL before/after
+commit, duplicate-safe recovery, interrupted artifact cleanup, and injected
+ENOSPC publication/database-open failures. A five-batch synthetic probe imported
+10,000 rows and retried each batch without duplicates; measurements and commands
+are in [the operational evidence](datastore-ingestion.md#additional-operational-acceptance--2026-12-06).
+Docker Desktop's daemon was unavailable. Live collector rotation under load,
+complete-pipeline crash recovery, actual full-filesystem behavior, and coordinated
+staging retention remain open. The offline checks do not complete Milestone 5.
+
+**Live acceptance follow-up — 2026-12-06; staging retention still open**
+
+An isolated project with fresh volumes loaded both policies and passed the
+process acceptance logic and all 16 Vector tests. The rebuilt Linux image passed
+all 34 Python/UI tests, including actual ENOSPC on a 16 MiB disposable filesystem
+and safe retry. Collector-generated 1 MiB rotation and retained checkpoints
+recovered 302 exact records after a graceful Vector outage, then 302 after Vector
+SIGKILL and collector restart; both had zero staged duplicates. A 60-second paced
+probe recovered another 602 records exactly. All 1,308 lifecycle probe records
+and 11 fresh process/file/TCP records matched in Parquet and reopened DuckDB;
+retry inserted zero rows. UI health passed. Test containers were stopped and
+volumes/evidence preserved; existing telemetry volumes were untouched. See
+[the live evidence and limits](datastore-ingestion.md#live-storage-acceptance--2026-12-06).
+Coordinated active staging retention remains unimplemented. These bounded checks
+do not prove host-power-loss durability or arbitrary outage recovery.
+
+**Staging TTL acceptance — 2026-12-06**
+
+The isolated Docker wrapper preview deleted nothing; apply removed only the
+232-byte eight-day-old fixture, retaining the recent file and checkpoint sentinel.
+All six actual checkpoint fingerprints survived with nondecreasing positions.
+Both operations restored previously running Vector/UI containers. A fresh probe's
+11 records (2 process, 8 file checks, 1 TCP attempt) matched through staging,
+Parquet, and reopened DuckDB; retry inserted zero rows. All 36 Linux Python/UI
+tests passed, including the bounded real disk-full check. Test containers were
+stopped afterward and real telemetry volumes remained untouched. See the
+[TTL procedure and evidence](datastore-ingestion.md#seven-day-staging-ttl).
 
 ## Milestone 6: Native workload discovery and runtime attribution
 

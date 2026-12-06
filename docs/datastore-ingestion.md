@@ -3,7 +3,9 @@
 The batch importer accepts the current Tetragon `schema_version: 1` envelope,
 not raw Tetragon logs or mixed Docker diagnostics. Fresh process, file, and TCP
 records passed through Vector, staging, Parquet, and reopened DuckDB on
-2026-10-27. Retention cleanup and sustained-load/crash recovery remain pending. Follow
+2026-10-27. Manual offline retention and process-crash checks were added on 2026-12-06;
+bounded live recovery/load checks are recorded below. Staging now uses the manual
+seven-day TTL procedure below. Follow
 [the action plan](../plans/milestone-5-datastore-plan.md) and
 [the datastore decision](datastore.md).
 
@@ -252,8 +254,235 @@ data, not a durable deployment or scheduled ingestion service.
 The importer detects ordinary input changes during reading, but cannot establish
 that a writer is stopped; completed inputs are a caller requirement. Atomic
 publication and transactions are not tested power-loss durability guarantees.
-The command does not watch directories, schedule imports, expire data, enforce
-a disk quota, or provide an API. JSONL, Parquet, and native tables consume
+The importer does not watch directories, schedule imports, expire data, enforce
+a disk quota, or provide an API. The separate offline retention command below
+provides explicit cleanup for UI-owned artifacts and native rows. JSONL, Parquet, and native tables consume
 separate space; retention and operational recovery remain milestone gates.
 Keep all three representations outside Git and treat their process arguments
 and host context as sensitive.
+
+## Offline retention and disk budget
+
+`scripts/retain_events.py` provides manual event-time retention for a UI-owned
+store directory containing `events.duckdb`, `captures/`, and `parquet/`.
+Stop the UI and all importers before using it; the tool is not coordinated with
+live UI sessions. Start with a preview against a copied datastore. For example,
+with a seven-day window evaluated on 2026-12-06 at 00:00 UTC:
+
+```sh
+python3 scripts/retain_events.py /path/to/copied-datastore \
+  --before 2026-11-29T00:00:00Z --budget-bytes 1073741824
+```
+
+The one-GiB budget is an example supplied by the operator, not a measured
+capacity recommendation. The output reports current bytes, expired rows and
+artifact names, and whether the directory exceeds that budget. Exit status 2
+means over budget; it does not trigger additional deletion. Review the preview
+before adding `--apply`, which permanently removes expired data.
+
+Apply deletes native rows with event time strictly before the cutoff, records
+a monotonic retention cutoff transactionally, then removes only ledger-known
+Parquet batches whose entire contents predate it and their matching UI capture
+snapshots. Mixed-age artifacts remain until all their rows expire. The batch
+ledger remains as replay history, and subsequent imports filter out events
+older than the recorded cutoff even in newly hashed or overlapping batches.
+Original Parquet contents remain unchanged when a batch is mixed-age.
+The `retention_state` table is added only on explicit apply; existing stores need
+no migration for ordinary imports. After applying retention, use this importer
+version (or newer) for that database: older importers do not honor the cutoff
+and could resurrect expired events from a newly hashed overlapping batch. The
+cutoff cannot move backwards, and there is no restore operation in this tool.
+
+File deletion follows the transaction: interruption can leave extra artifacts,
+but retry cleans them up. A checkpoint is attempted after cleanup. Native file
+size need not shrink immediately after row deletion; reclaimed blocks can be
+reused internally. A budget report is not a hard disk quota. Neither the ledger
+nor mixed-age copies have a fixed size bound. The command does not delete active
+Vector staging, raw collector logs, or arbitrary host capture files. Those
+representations need separately coordinated retention; do not remove files from
+a running writer merely because their filename is old. No automatic expiry or
+scheduler is introduced.
+
+## Additional operational acceptance — 2026-12-06
+
+On macOS ARM64 with temporary Python 3.12 and pinned DuckDB 1.4.1, synthetic
+operational tests (all 33 Python/UI tests passed) verify retention preview/apply, mixed-age artifacts, replay
+suppression, retry after artifact unlink failure, and source preservation/retry
+when publication or database opening raises injected `ENOSPC`. A subprocess is
+actually killed with `SIGKILL` immediately before or after the import commit;
+reopen/retry recovers the full batch once with one ledger entry. These are
+process-crash checks, not host power-loss or filesystem-full guarantees.
+
+Run the tests with the project requirements installed:
+
+```sh
+python3 -m unittest discover -s tests -v
+python3 scripts/verify-storage.py --batches 5 --rows 2000
+```
+
+The second command creates and removes only its own temporary synthetic files;
+it measures sequential completed batches, not live sustained ingestion. One run
+imported 10,000 unique records across five batches and reopened the database
+with the expected count. Every batch retry inserted zero rows. Source JSONL
+totaled 23,418,890 bytes, Parquet 429,081 bytes, and native DuckDB 9,973,760 bytes.
+Initial import took 7.31 seconds, subsequent 2,000-row batches 0.188–0.206 seconds,
+and retries 0.112–0.124 seconds. A reopened count query took 0.114 ms. Peak process
+RSS was about 234 MiB. The initial run overlapped operational tests and includes
+cold initialization; these figures are a bounded observation, not throughput,
+latency, or production-capacity guarantees.
+
+Docker Desktop's daemon was unavailable during the initial offline attempt.
+The subsequent live checks below supersede that environment limitation; the
+offline checks alone do not complete Milestone 5.
+
+
+## Live storage acceptance — 2026-12-06
+
+A separate `runtime-visibility-m5-live` Compose project used fresh collector,
+Vector checkpoint/staging, and datastore volumes. The existing Desktop volumes
+were not mounted or changed. Pinned Tetragon 1.7.0 and Vector 0.60.0 ran on
+Docker Desktop ARM64 / `7.0.14-linuxkit`. Only the test collector's rotation
+configuration changed to 1 MiB and 10 retained backups; normal repository
+collector settings remain unchanged.
+
+- Both file/network policies reported enabled in monitor-only mode. The existing
+  process acceptance logic passed with a temporary project override and cached
+  Tetragon `nsenter` helper image: workload execution/exit matched raw records,
+  host probes stayed raw-only, and counter labels were exactly host/event type.
+- All 16 pinned Vector transform tests passed. The rebuilt Python 3.12 Linux
+  image passed all 34 Python/UI tests, including actual bounded-filesystem
+  exhaustion, in 13.47 seconds under the existing 512 MiB container budget.
+- A running-Vector burst of 50 child executions yielded 102 exact lifecycle
+  records. With Vector gracefully stopped, 150 children yielded 302 raw
+  lifecycle records across a collector-generated rotation; restarting Vector
+  recovered all 302 exactly with zero staged duplicates.
+- After Vector `SIGKILL`, another 150-child burst yielded 302 records across
+  another collector rotation. Tetragon was then restarted and Vector started
+  with retained checkpoints. All 302 records recovered exactly with zero staged
+  duplicates. No collector log was manually renamed or truncated.
+- A fresh security probe yielded 11 records: 2 lifecycle, 8 permission checks,
+  and 1 TCP attempt. All matched their original raw objects in staging. All
+  706 burst/recovery lifecycle records plus the 11 security records were also
+  verified in Parquet and reopened native DuckDB with exact original payloads.
+  Reimport inserted zero rows. The initial UI snapshot import took 0.470 seconds;
+  the 731-row database occupied 6,041,600 bytes, Parquet 93,409 bytes, and snapshots
+  6,765,060 bytes at that point. These are bounded local measurements.
+- A separate 60-second paced run generated 300 child executions and 602 raw
+  lifecycle records. All 602 reached staging exactly, with no duplicates; total
+  check duration including drain was 62.65 seconds. Five collector-generated
+  backups were present by the end of acceptance. All 1,308 lifecycle records
+  from the bursts/outages/soak plus the 11 security records were verified in both
+  Parquet and reopened DuckDB. The final database had 1,335 records; a retry
+  inserted zero. Overlapping snapshots occupied 17,684,008 bytes, Parquet
+  242,715 bytes, and native DuckDB 11,284,480 bytes. This illustrates snapshot
+  duplication cost; it does not establish a daily disk budget.
+- Actual `ENOSPC` was produced inside a disposable 16 MiB tmpfs, not by filling
+  the host disk. Import failed while the filesystem was full; the completed
+  source and an existing sentinel table survived. After removing only the test
+  filler, retry inserted one row and the next retry inserted zero duplicates.
+- The isolated UI health endpoint returned `ok` against the persistent test
+  store. One post-check memory sample was Tetragon 90.7 MiB, Vector 87.2 MiB,
+  Juice Shop 101.3 MiB, and UI 34 MiB, within unchanged container limits. No OOM
+  flags or automatic restarts were observed. This is a health check, not new
+  visual UI acceptance.
+
+The actual-full-filesystem test is opt-in because it requires a safely bounded
+mount. After building the local test image, its complete suite was run with:
+
+```sh
+docker run --rm --memory 512m --cap-drop ALL \
+  --security-opt no-new-privileges:true --tmpfs /bounded:rw,size=16m \
+  --env BOUNDED_TEST_FILESYSTEM=/bounded \
+  --mount type=bind,source="$PWD",target=/workspace,readonly \
+  --workdir /workspace --env PYTHONPATH=/workspace \
+  runtime-visibility-m5-live-ui python -m unittest discover -s tests -v
+```
+
+The test independently rejects filesystems larger than 16 MiB and writes only
+inside its own temporary directory. Without that environment variable, the
+normal suite skips the real-exhaustion case and still runs injected failure
+and process-crash checks. The image now includes the offline retention CLI;
+use it only with the UI/importers stopped, and preview before explicit apply.
+
+**Acceptance boundary:** staging uses explicit manual TTL maintenance below;
+there is no automatic cleanup or hard disk quota. Bounded rotation/outage/crash
+checks do not prove host-power-loss durability, recovery beyond source retention,
+or long-duration production capacity.
+
+
+All isolated acceptance containers were stopped after these checks; their
+volumes were preserved. Local harnesses and evidence remain outside Git at
+`/private/tmp/runtime-visibility-m5-live.3Dvbhq/`. The 60-second paced run is a
+bounded soak, not proof of sustained production capacity. Existing Desktop
+telemetry volumes were left untouched.
+
+## Seven-day staging TTL
+
+The lab uses a manual seven-day inactivity TTL instead of continuous staging
+coordination. Staging is a temporary ingestion buffer: a matching file inactive
+for more than seven days may expire even if it was never imported. Import data
+you want to retain before that deadline. This TTL does not remove already imported
+DuckDB rows, snapshots, or Parquet; use the separate offline datastore retention
+command for those.
+
+From the repository root, preview first:
+
+```sh
+python3 scripts/retain_staging.py --desktop
+```
+
+The command finds Vector's named data volume through Compose, verifies a local
+`python:3.12-slim` helper image is available, gracefully stops Vector and the UI
+if running, previews candidates, and restores only the previously running services.
+It never stops Tetragon. If the helper image is absent, make it available before
+maintenance, or pass `--image` with an existing Python image. No pull occurs during
+maintenance. Use `--project NAME` and repeated `-f FILE` options for a custom stack;
+omit `--desktop` for the native Linux Compose setup.
+
+After reviewing the preview, explicit apply permanently removes expired files:
+
+```sh
+python3 scripts/retain_staging.py --desktop --apply
+```
+
+Only regular `events-YYYY-MM-DD.jsonl` files directly inside Vector's staging
+directory qualify. Expiry uses filesystem modification time, not the date in the
+filename or event timestamps; late writes keep an old-named file recent. Files
+exactly seven days old are retained. Symlinks, directories, unrelated files, raw
+collector logs, and Vector checkpoints are untouched.
+
+Run only when no other importer or maintenance process is using staging. The
+wrapper coordinates this project's Vector/UI containers; it cannot stop arbitrary
+host readers or a second deployment sharing the volume. Do not invoke its internal
+offline helper against a running writer. Do not start services concurrently with
+maintenance. On ordinary failure it attempts to restore the previously running
+services; if the host or wrapper is killed, inspect and restart them manually.
+
+Processing pauses during preview/apply, while Tetragon continues writing retained
+raw logs. Keep maintenance short: recovery depends on source retention. Cleanup is
+manual, not scheduled, and seven days is an age limit, not a disk-size bound.
+Check fresh pipeline events after maintenance. Deliberately expiring unimported
+staging is accepted data loss under this lab's retention policy.
+
+### TTL acceptance — 2026-12-06
+
+On the isolated `runtime-visibility-m5-live` project, preview listed one 232-byte
+fixture inactive for eight days without deleting it. Apply deleted only that
+fixture. A recent matching staging file and a checkpoint sentinel retained their
+SHA-256 fingerprints. All six actual Vector checkpoint fingerprints survived;
+positions advanced normally and never decreased. Both commands restored Vector
+and the UI to running state. The fixture deletion used only isolated test data.
+
+A fresh post-cleanup probe produced 11 original records (2 process, 8 file checks,
+1 TCP attempt), all matching staging, Parquet, and reopened DuckDB; reimport
+inserted zero rows. The Linux suite passed all 36 tests in 15.82 seconds with
+the bounded 16 MiB filesystem-full case enabled. Two TTL tests cover preview,
+strict age boundary, late-written old filenames, unrelated files/checkpoints,
+symlinks/directories, repeat apply, and restarting services after helper failure.
+
+All isolated containers were stopped afterward; their volumes and local evidence
+remain at `/private/tmp/runtime-visibility-m5-live.3Dvbhq/`, including
+`ttl-preview.json`, `ttl-apply.json`, `ttl-verification.json`,
+`ttl-container-tests.log`, and `ttl-store-summary.json`. Existing real telemetry
+volumes were untouched. This closes M5 for the agreed manual local-lab retention
+contract; no automatic scheduler, quota, or production delivery guarantee is added.
