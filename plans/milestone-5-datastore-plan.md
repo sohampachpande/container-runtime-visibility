@@ -2,6 +2,11 @@
 
 Decision date: 2026-10-27. Follow [the datastore decision](../docs/datastore.md).
 
+**Historical implementation plan.** Milestone 5 completed bounded local-lab
+acceptance on 2026-12-06; see the [completion update](#completion-update--2026-12-06)
+and [current milestones](../docs/milestone.md). Status entries and open gates
+below describe the original execution sequence, not current pending work.
+
 ```text
 Tetragon: process execution + sensitive-file access + outbound TCP
   → Vector: common event envelope + typed event details + original JSON

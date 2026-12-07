@@ -49,15 +49,15 @@ Docker Desktop's Linux VM
 
 ## Status
 
-**Milestone 4 is complete. Milestone 5's core pipeline works; operational
-acceptance remains in progress.** See [milestones and verified evidence](docs/milestone.md).
+**Milestone 5 is complete for the bounded local-lab scope, including manual
+retention. Milestones 6–10 are planned.** See [milestones and verified evidence](docs/milestone.md).
 
 | Area | Current state |
 | --- | --- |
 | End-to-end pipeline | All three event categories verified through Tetragon, Vector, Parquet, DuckDB, and the dashboard on Docker Desktop. |
 | Collection coverage | File/network policies target `/nodejs/bin/node`; file paths must start with `/tmp/runtime-visibility-sensitive-`. File checks and TCP attempts do not prove completed reads or successful connections. |
 | Workload selection | Process filtering uses a manually selected container ID. Recreation requires refreshing it; stale IDs can silently exclude new process events. [Assumption and follow-up](docs/process-noise.md#known-assumption-manually-maintained-container-identity). |
-| Operational work | Imports are manual. Automatic workload discovery, retention/disk budgets, sustained-load testing, and crash/full-disk recovery remain pending. |
+| Operational work | Imports and retention are manual. Bounded rotation, outage/load, process-crash, and disk-full checks passed; automatic discovery, scheduling, hard quotas, and production-capacity guarantees remain outside acceptance. [Evidence and limits](docs/datastore-ingestion.md#live-storage-acceptance--2026-12-06). |
 | Agent integration | Agent-run/OTel correlation, detections, alerts, and an application API are future work. Collection is observation-only. |
 
 **Try the lab:** [Docker Desktop setup](docs/docker-desktop.md) ·

@@ -2,11 +2,13 @@
 
 Decision date: 2026-10-27.
 Status: local JSONL staging, Parquet conversion, and native DuckDB tables are
-selected. The schema-v1 batch importer passes 10 offline tests, and all three
-categories passed local end-to-end validation on 2026-10-27. Retention cleanup
-and sustained-load/crash recovery remain pending. ClickHouse is
-the preferred next datastore if serving or ingestion requirements outgrow this
-design. This supersedes the OpenSearch proposal.
+selected. Milestone 5 completed bounded local-lab acceptance on 2026-12-06,
+including manual retention, live rotation/outage/load checks, process-crash
+recovery, and a bounded real disk-full test. These checks do not establish
+production capacity or power-loss durability. See [current evidence and
+limits](datastore-ingestion.md#live-storage-acceptance--2026-12-06) and
+[staging TTL](datastore-ingestion.md#seven-day-staging-ttl). Revisit a server
+only when measured needs outgrow this design. This supersedes the OpenSearch proposal.
 
 ## Workload
 
@@ -101,10 +103,11 @@ data. Measure those costs; do not promise a speedup over native DuckDB tables.
   Document duplicate behavior; no exactly-once guarantee is assumed.
 - Keep events, snapshots, temporary query files, and any DuckDB database outside
   Git. Record counts and compare captured events to SQL results in acceptance.
-- Configure a disk budget, retention cleanup, and full-disk behavior explicitly.
-  Start with a proposed seven-day retention window; measure bytes per day before
-  finalizing the budget. Protect published batches for the duration of queries
-  and coordinate cleanup so active query inputs are not removed.
+- Use the [manual seven-day staging inactivity TTL](datastore-ingestion.md#seven-day-staging-ttl)
+  separately from [offline event-time datastore retention](datastore-ingestion.md#offline-retention-and-disk-budget).
+  The latter reports usage against a supplied budget; neither enforces a hard
+  quota. Measure bytes per day before choosing a disk budget. Stop readers and
+  writers as documented before cleanup.
 - Validate flush/restart behavior and bounded recovery. A successful file write
   or persistent mount alone does not establish crash durability or recovery
   across upstream log rotation. Resolve the Milestone 4 recovery findings before

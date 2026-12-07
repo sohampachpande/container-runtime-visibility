@@ -138,5 +138,7 @@ fresh all-category staging/Parquet/DuckDB checks passed on 2026-10-27.
 Use [the batch ingestion guide](datastore-ingestion.md) to stop/flush Vector,
 copy completed files, and convert/import them into Parquet and DuckDB. Date-based
 filenames can be reopened by late events, so do not convert active files.
-Staging retention is not automatically bounded; measure usage and implement
-cleanup before relying on unattended capture.
+Staging has a [manual seven-day inactivity TTL](datastore-ingestion.md#seven-day-staging-ttl).
+Preview/apply pauses Vector and the UI and preserves checkpoints. Cleanup is
+not scheduled and does not enforce a disk quota; measure usage before relying
+on unattended capture.

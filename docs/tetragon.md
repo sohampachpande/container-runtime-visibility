@@ -100,9 +100,10 @@ The default policy action is `Post`, which emits an event. Policies can also
 perform enforcement, but this project remains observation-only. Despite their
 Kubernetes-style YAML, policies can be loaded on the standalone VM through
 `tetra` or startup policy files. The earlier verified deployment used no custom
-policies. Milestone 5 now adds startup
-file/network policies under `collector/tetragon/policies/`; loading and live
-events are pending verification. See [the raw-event guide](security-events.md),
+policies. The startup file/network policies under
+`collector/tetragon/policies/` passed loading and controlled live-event checks
+on Docker Desktop on 2026-10-27. These checks cover the configured Node.js
+executable and probe-path scope. See [the raw-event guide](security-events.md),
 [tracing policies](https://tetragon.io/docs/concepts/tracing-policy/)
 and [selectors](https://tetragon.io/docs/concepts/tracing-policy/selectors/).
 

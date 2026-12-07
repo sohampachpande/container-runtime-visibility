@@ -257,7 +257,9 @@ publication and transactions are not tested power-loss durability guarantees.
 The importer does not watch directories, schedule imports, expire data, enforce
 a disk quota, or provide an API. The separate offline retention command below
 provides explicit cleanup for UI-owned artifacts and native rows. JSONL, Parquet, and native tables consume
-separate space; retention and operational recovery remain milestone gates.
+separate space. Bounded local-lab retention and recovery acceptance is recorded
+in [the live checks](#live-storage-acceptance--2026-12-06) and
+[staging TTL acceptance](#ttl-acceptance--2026-12-06).
 Keep all three representations outside Git and treat their process arguments
 and host context as sensitive.
 

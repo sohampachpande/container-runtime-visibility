@@ -2,9 +2,11 @@
 
 ## Goal
 
-Use Tetragon as the host-level eBPF collector for kernel events relevant to runtime security and container health. OOM kills are one event type, not the product boundary.
+Use Tetragon as the host-level eBPF collector for process execution/exit,
+selected file-permission checks, and outbound TCP attempts. OOM collection is
+outside the current pipeline; its standalone exercise remains in `archive/oom/`.
 
-The project focuses on learning eBPF event semantics, runtime visibility, and security analysis. Tetragon's structured JSON and gRPC events retain process and workload context while its tracing policies expose focused kernel hooks. The project builds the normalization, pipeline, attribution, and detection layers around those events. It is observability-only in its first versions; kernel-level enforcement is a later, separate decision.
+The project focuses on learning eBPF event semantics, runtime visibility, and security analysis. Tetragon's structured JSON and gRPC events retain process and workload context while its tracing policies expose focused kernel hooks. The project builds normalization and investigation around those events; automatic attribution and detection are planned. Enforcement is out of scope.
 
 ## Architecture
 
@@ -12,13 +14,19 @@ The collection path has three layers:
 
 1. Tetragon attaches eBPF programs and emits process, syscall, file, network, and other supported runtime events.
 2. Vector receives collector output, normalizes event fields, and routes structured events and low-cardinality metrics.
-3. A workload-analysis layer resolves or validates cgroup identity against Docker containers now and Kubernetes workloads later.
+3. Manual Compose container selection scopes process events; the local datastore
+   and UI support investigation. Automatic discovery is planned, not implemented.
 
-The normalized event envelope will carry a timestamp, event type, host PID and TGID, process name, UID, and cgroup identity. Event-specific fields are added only when they are available from the selected collector and hook.
+The normalized envelope retains event time/type, host identity, available
+process/parent objects, Docker ID prefix, event-specific fields, and original
+Tetragon JSON. Raw cgroup identity is not exported by the verified probes;
+missing context remains null. See [the Vector schema](vector.md).
 
 ## First event source: process execution
 
-Start with the collector's process-execution events. Unlike an OOM victim, the process is alive when this event is emitted, so its cgroup identity can be validated directly and used to establish reliable container attribution.
+Process execution was the first source validated. The live process allowed
+independent checks of its cgroup membership; verified Tetragon records supply
+a Docker ID prefix, not raw cgroup identity.
 
 Milestone 3 first verifies a raw JSON execution event from a live host process
 and checks its host PID, process name, and available cgroup identity. Vector
@@ -29,7 +37,7 @@ and live-process verification.
 
 ## Subsequent event sources
 
-Add each source through the same event pipeline:
+The same pipeline now carries:
 
 1. Sensitive-file observations selected from supported policies and hooks.
 2. Outbound TCP connection attempts, with process and available workload identity.
@@ -38,7 +46,8 @@ Add each source through the same event pipeline:
 OOM collection is outside Milestone 5; the original debugging exercise remains.
 See [the action plan](../plans/milestone-5-datastore-plan.md).
 
-The capability probe and collector startup output determine which optional event sources are available. The pipeline should report unsupported modules rather than assume every Linux host has identical BPF features.
+Inspect collector startup output and run fresh policy probes to establish
+coverage on each target kernel. There is no automatic capability-reporting layer.
 
 ## Choosing the collection scope
 
