@@ -174,3 +174,18 @@ workload selection and automatic discovery of replacement/replica IDs. Surface
 missing or stale discovery as unhealthy, and validate recreation/replica
 coverage with fresh probes. The current acceptance script is a manual check,
 not continuous discovery. See [the documented assumption and failure mode](../docs/process-noise.md#known-assumption-manually-maintained-container-identity).
+
+
+## Completion update — 2026-12-06
+
+M5 is complete for the bounded local-lab scope documented in
+[the milestone evidence](../docs/milestone.md). The user accepted a manual
+seven-day staging inactivity TTL instead of continuous retention coordination.
+The wrapper stops Vector/UI for preview/apply, preserves checkpoints, and
+restores previously running services. Unimported staging may expire by design;
+import important evidence before the TTL. Separate offline retention handles
+UI snapshots, Parquet, and native rows. Live rotation/outage/load and bounded
+real disk-full checks passed, as did 36 Linux Python/UI tests and 16 Vector tests.
+Fresh records reached DuckDB after TTL maintenance. Automatic scheduling, hard
+quotas, whole-host power-loss durability, and production capacity remain outside
+this acceptance boundary. Follow [the TTL procedure](../docs/datastore-ingestion.md#seven-day-staging-ttl).

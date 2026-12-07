@@ -138,7 +138,7 @@ docker compose -p runtime-visibility-desktop \
 
 Stopping or recreating the container preserves `datastore-data`. Do not use
 `down -v` if you want to retain the database, snapshots, Parquet, and existing
-telemetry volumes. Retention cleanup remains pending.
+telemetry volumes. Offline retention is available after stopping the UI; see [retention and disk budget](datastore-ingestion.md#offline-retention-and-disk-budget). Staging uses a separate [manual seven-day TTL](datastore-ingestion.md#seven-day-staging-ttl), which pauses Vector and the UI during preview/apply.
 
 ## Verification
 
@@ -171,3 +171,11 @@ docker run --rm --memory 512m --cap-drop ALL \
 
 These checks do not establish sustained ingestion capacity, full-disk behavior,
 power-loss recovery, multi-host access, or a deployment suitable for public use.
+
+
+On 2026-12-06, an isolated rebuilt image passed the 34-test Linux suite with the
+bounded full-filesystem case enabled. Its UI health endpoint passed against a
+persistent test database containing exact live probe records. The image includes
+`scripts/retain_events.py` for offline maintenance; stop UI/importers before
+mounting its datastore into a one-off maintenance container. These checks do not
+claim new visual UI acceptance. See [the live storage evidence](datastore-ingestion.md#live-storage-acceptance--2026-12-06).
