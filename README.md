@@ -35,10 +35,14 @@ Docker Desktop's Linux VM
                                        Streamlit UI / SQL
 ```
 
+Docker discovery runs separately, watching native Engine inventory/events and
+publishing metadata read-only to the UI. Vector and the UI do not get Docker
+socket access. Attribution can resolve late without rewriting original evidence.
+
 1. **Kernel collection:** Tetragon observes process execution/exit,
    sensitive-file permission checks, and outbound TCP connection attempts.
 2. **Event pipeline:** Vector normalizes events into a shared schema, preserves
-   original payloads, filters process events to the selected workload, and
+   original payloads, retains container lifecycle events, and
    exposes counters with bounded metric labels.
 3. **Local storage:** completed JSONL snapshots become compressed Parquet and
    native DuckDB tables. Validation runs in bounded batches; repeated imports
@@ -50,14 +54,15 @@ Docker Desktop's Linux VM
 ## Status
 
 **Milestone 5 is complete for the bounded local-lab scope, including manual
-retention. Milestones 6–10 are planned.** See [milestones and verified evidence](docs/milestone.md).
+retention. M6 Docker discovery is implemented; Kubernetes validation is deferred.
+Milestones 7–10 are planned.** See [milestones and verified evidence](docs/milestone.md).
 
 | Area | Current state |
 | --- | --- |
 | End-to-end pipeline | All three event categories verified through Tetragon, Vector, Parquet, DuckDB, and the dashboard on Docker Desktop. |
 | Collection coverage | File/network policies target `/nodejs/bin/node`; file paths must start with `/tmp/runtime-visibility-sensitive-`. File checks and TCP attempts do not prove completed reads or successful connections. |
-| Workload selection | Process filtering uses a manually selected container ID. Recreation requires refreshing it; stale IDs can silently exclude new process events. [Assumption and follow-up](docs/process-noise.md#known-assumption-manually-maintained-container-identity). |
-| Operational work | Imports and retention are manual. Bounded rotation, outage/load, process-crash, and disk-full checks passed; automatic discovery, scheduling, hard quotas, and production-capacity guarantees remain outside acceptance. [Evidence and limits](docs/datastore-ingestion.md#live-storage-acceptance--2026-12-06). |
+| Workload discovery | Native Docker inventory/events discover containers automatically. The UI groups native Compose services across replacements/replicas; unmatched evidence is retained. [Identity and limits](docs/process-noise.md). |
+| Operational work | Imports and retention are manual. Bounded rotation, outage/load, process-crash, and disk-full checks passed; automatic retention scheduling, hard quotas, and production-capacity guarantees remain outside acceptance. [Evidence and limits](docs/datastore-ingestion.md#live-storage-acceptance--2026-12-06). |
 | Agent integration | Agent-run/OTel correlation, detections, alerts, and an application API are future work. Collection is observation-only. |
 
 **Try the lab:** [Docker Desktop setup](docs/docker-desktop.md) ·
@@ -71,27 +76,21 @@ that file or supply another Compose file with `-f`; `compose.demo.yaml` supplies
 the optional Juice Shop example. On Docker Desktop also include
 `compose.desktop.yaml`. Docker Desktop observes its Linux VM, not macOS.
 
-For example, on Docker Desktop start the demo and select its running container:
+On Docker Desktop, start discovery, collection, and the optional dashboard:
 
 ```sh
-docker compose -p runtime-visibility-desktop -f compose.yaml -f compose.desktop.yaml -f compose.demo.yaml up -d tetragon juice-shop
-python3 scripts/select-workload.py --desktop
-docker compose -p runtime-visibility-desktop -f compose.yaml -f compose.desktop.yaml -f compose.demo.yaml --profile ui up -d --build vector datastore-ui
+docker compose -p runtime-visibility-desktop -f compose.yaml -f compose.desktop.yaml -f compose.demo.yaml --profile ui up -d --build
 ```
 
-For your own application, replace `compose.demo.yaml` with your application
-Compose file and `juice-shop` with its service name. Pass the same files to
-the selector, for example:
+No per-container selection or application registration is required. Discovery
+uses the native Docker API; only its service has Docker socket access. Vector/UI
+receive no Docker socket. The UI defaults to this Compose project's `juice-shop`
+service across replicas and replacements. Set `MONITORED_COMPOSE_PROJECT` and
+`MONITORED_COMPOSE_SERVICE` for a different default UI scope. Standalone
+containers are discovered even without Compose labels; their logical workload
+remains unknown. On native Linux omit `compose.desktop.yaml`.
+See [discovery permissions, health, history, and gaps](docs/process-noise.md).
 
-```sh
-python3 scripts/select-workload.py --desktop -f compose.yaml -f compose.desktop.yaml -f compose.myapp.yaml myapp
-```
-
-On native Linux omit `--desktop` and `compose.desktop.yaml`. Start the
-application and Tetragon before selection, then start or recreate Vector and
-the optional UI. Reselect and recreate Vector and the UI after the application
-container is replaced. Only one running container is supported; replicas are
-not discovered automatically. The selector's default files target the demo.
 
 The bundled file/network policies are Juice Shop examples, matching
 `/nodejs/bin/node` and, for files, the disposable probe prefix. To configure

@@ -1,6 +1,8 @@
 """Own the local database and publish immutable snapshots of append-only JSONL."""
 
 import hashlib
+import json
+import time
 import os
 from pathlib import Path
 import tempfile
@@ -12,8 +14,13 @@ from scripts.ingest_events import EVENT_TABLE, ingest_batch
 
 
 VIEW = '''CREATE OR REPLACE VIEW security_events AS
-    SELECT event_id, event_time, event_type, host_name, process_exec_id,
-           container_id_prefix,
+    SELECT event_id, event_time, event_type, events.host_name, process_exec_id,
+           events.container_id_prefix,
+           lookup.container_id AS discovered_container_id, lookup.name AS container_name,
+           lookup.project AS compose_project, lookup.service AS compose_service,
+           lookup.workload_key,
+           CASE WHEN lookup.matches > 1 THEN 'ambiguous'
+                WHEN lookup.matches = 1 THEN 'matched' ELSE 'unmatched' END AS attribution,
            coalesce(normalized_event->>'category', CASE
                WHEN event_type IN ('process_exec', 'process_exit') THEN 'process'
                ELSE 'other' END) AS category,
@@ -26,7 +33,9 @@ VIEW = '''CREATE OR REPLACE VIEW security_events AS
            TRY_CAST(normalized_event->'network'->>'destination_port' AS INTEGER) AS destination_port,
            normalized_event->'network'->>'state' AS socket_state,
            normalized_event
-    FROM events'''
+    FROM events LEFT JOIN workload_lookup AS lookup
+      ON events.host_name = lookup.host_name
+     AND events.container_id_prefix = lookup.container_id_prefix'''
 
 LIFECYCLES = '''CREATE OR REPLACE VIEW process_lifecycles AS
     WITH grouped AS (
@@ -105,8 +114,58 @@ class Store:
         self.lock = threading.Lock()
         with duckdb.connect(str(self.database), config={'threads': 1, 'memory_limit': '128MB'}) as connection:
             connection.execute(f'CREATE TABLE IF NOT EXISTS events ({EVENT_TABLE}, PRIMARY KEY (event_id))')
+            connection.execute('''CREATE TABLE IF NOT EXISTS workload_lookup (
+                host_name VARCHAR, container_id_prefix VARCHAR, matches BIGINT,
+                container_id VARCHAR, name VARCHAR, project VARCHAR, service VARCHAR, workload_key VARCHAR)''')
             connection.execute(VIEW)
             connection.execute(LIFECYCLES)
+
+    def sync_discovery(self, source):
+        """Refresh query-time metadata; original events and snapshots never change."""
+        state = json.loads(Path(source).read_text())
+        if state.get('version') != 1 or not isinstance(state.get('instances'), list):
+            raise ValueError('Unsupported discovery snapshot')
+        fields = ['host_name', 'container_id', 'name', 'project', 'service', 'workload_key']
+        records = []
+        identities = set()
+        for item in state['instances']:
+            identity = item['container_id']
+            if not isinstance(identity, str) or len(identity) != 64 or any(c not in '0123456789abcdef' for c in identity):
+                raise ValueError('Invalid discovered container identity')
+            if not isinstance(item['host_name'], str) or not item['host_name']:
+                raise ValueError('Missing discovery host identity')
+            key = (item['host_name'], identity)
+            if key in identities:
+                raise ValueError('Duplicate discovered instance')
+            identities.add(key)
+            row = [item.get(field) for field in fields]
+            if any(value is not None and not isinstance(value, str) for value in row):
+                raise ValueError('Invalid discovery metadata')
+            records.append(row)
+        with self.lock, duckdb.connect(str(self.database), config={'threads': 1, 'memory_limit': '128MB'}) as connection:
+            connection.execute('BEGIN TRANSACTION')
+            try:
+                connection.execute('CREATE TEMP TABLE discovered (host_name VARCHAR, container_id VARCHAR, name VARCHAR, project VARCHAR, service VARCHAR, workload_key VARCHAR)')
+                if records:
+                    connection.executemany('INSERT INTO discovered VALUES (?,?,?,?,?,?)', records)
+                connection.execute('DELETE FROM workload_lookup')
+                connection.execute('''INSERT INTO workload_lookup
+                    SELECT host_name, substr(container_id, 1, prefix_length), count(*),
+                           CASE WHEN count(*) = 1 THEN any_value(container_id) END,
+                           CASE WHEN count(*) = 1 THEN any_value(name) END,
+                           CASE WHEN count(*) = 1 THEN any_value(project) END,
+                           CASE WHEN count(*) = 1 THEN any_value(service) END,
+                           CASE WHEN count(*) = 1 THEN any_value(workload_key) END
+                    FROM discovered CROSS JOIN range(12, 65) AS prefixes(prefix_length)
+                    GROUP BY host_name, substr(container_id, 1, prefix_length)''')
+                connection.execute('COMMIT')
+            except Exception:
+                connection.execute('ROLLBACK')
+                raise
+        age = time.time() - state.get('inventory_at', 0)
+        return {'healthy': 0 <= age < 65 and state.get('watch_connected') is True and not state.get('error'),
+                'instances': len(records), 'inventory_age_seconds': age,
+                'watch_connected': state.get('watch_connected', False)}
 
     def import_latest(self):
         results = []

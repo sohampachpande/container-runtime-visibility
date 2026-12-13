@@ -59,9 +59,6 @@ metric_event_type = "other"
 if includes(["process_exec", "process_exit", "process_kprobe", "process_tracepoint", "process_loader", "process_uprobe", "process_throttle", "process_lsm", "process_usdt", "test", "rate_limit_info"], event_type) {
   metric_event_type = event_type
 }
-monitored = get_env_var("MONITORED_CONTAINER_ID") ?? ""
-prefix = string(process.docker) ?? ""
-selected = match(monitored, r'^[a-f0-9]{64}$') && length(prefix) >= 12 && starts_with(monitored, prefix)
 . = {
   "schema_version": 1,
   "collector": "tetragon",
@@ -73,7 +70,6 @@ selected = match(monitored, r'^[a-f0-9]{64}$') && length(prefix) >= 12 && starts
   "process": process,
   "parent": payload.parent,
   "container": {"id_prefix": process.docker},
-  "workload": {"monitored": selected},
   "policy": payload.policy_name,
   "hook": payload.function_name,
   "file": file,
@@ -86,7 +82,7 @@ selected = match(monitored, r'^[a-f0-9]{64}$') && length(prefix) >= 12 && starts
 type = "filter"
 inputs = ["normalize"]
 condition = '''
-!includes(["process_exec", "process_exit"], .event_type) || .workload.monitored == true
+!includes(["process_exec", "process_exit"], .event_type) || length(string(.container.id_prefix) ?? "") >= 12
 '''
 
 [transforms.event_counter]
@@ -331,12 +327,12 @@ type = "vrl"
 source = 'assert!(contains(string!(.message), "process_exec"))'
 
 [[tests]]
-name = "selected workload retains a shell execution"
+name = "new container retains a shell execution without registration"
 [[tests.inputs]]
 insert_at = "workload_events"
 type = "log"
 log_fields.event_type = "process_exec"
-log_fields.workload.monitored = true
+log_fields.container.id_prefix = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 log_fields.process.binary = "/bin/sh"
 [[tests.outputs]]
 extract_from = "workload_events"
@@ -345,12 +341,12 @@ type = "vrl"
 source = 'assert_eq!(.process.binary, "/bin/sh")'
 
 [[tests]]
-name = "selected workload retains exits"
+name = "container exits survive without discovery metadata"
 [[tests.inputs]]
 insert_at = "workload_events"
 type = "log"
 log_fields.event_type = "process_exit"
-log_fields.workload.monitored = true
+log_fields.container.id_prefix = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 [[tests.outputs]]
 extract_from = "workload_events"
 [[tests.outputs.conditions]]
@@ -358,13 +354,12 @@ type = "vrl"
 source = 'assert_eq!(.event_type, "process_exit")'
 
 [[tests]]
-name = "infrastructure process events are excluded"
+name = "host process events remain raw only"
 no_outputs_from = ["workload_events", "event_counter"]
 [[tests.inputs]]
 insert_at = "workload_events"
 type = "log"
 log_fields.event_type = "process_exec"
-log_fields.workload.monitored = false
 log_fields.process.binary = "/usr/local/bin/python"
 
 [[tests]]
@@ -381,13 +376,11 @@ name = "file and network payloads survive outside selected workload"
 insert_at = "workload_events"
 type = "log"
 log_fields.event_type = "process_kprobe"
-log_fields.workload.monitored = false
 log_fields.category = "file"
 [[tests.inputs]]
 insert_at = "workload_events"
 type = "log"
 log_fields.event_type = "process_kprobe"
-log_fields.workload.monitored = false
 log_fields.category = "network"
 [[tests.outputs]]
 extract_from = "workload_events"

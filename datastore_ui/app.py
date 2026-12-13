@@ -44,6 +44,20 @@ with st.sidebar:
         except (OSError, ValueError, duckdb.Error) as error:
             st.error(f'Import stopped: {error}. Earlier completed batches remain available; retry is safe.')
 
+@st.fragment(run_every=10)
+def discovery_status():
+    try:
+        status = store().sync_discovery(os.environ.get('DISCOVERY_FILE', '/metadata/docker.json'))
+        if status['healthy']:
+            st.caption(f"Docker discovery connected · {status['instances']} current/recent instances")
+        else:
+            st.warning('Workload discovery is stale or disconnected. Attribution uses cached metadata; current coverage is uncertain.')
+    except (OSError, ValueError, KeyError, duckdb.Error):
+        st.warning('Workload discovery is unavailable. Events are retained; attribution may be missing or cached.')
+
+
+discovery_status()
+
 summary, _ = frame('SELECT count(*) AS records, min(event_time) AS first_event, max(event_time) AS latest_event FROM events')
 total = int(summary.iloc[0]['records'])
 if total == 0:
@@ -53,6 +67,10 @@ else:
 
 view = st.radio('View', ['Explore', 'SQL'], horizontal=True, key='view', label_visibility='collapsed')
 if view == 'Explore':
+    # Stable project/service selection spans replacements and replicas.
+    project = os.environ.get('MONITORED_COMPOSE_PROJECT', '')
+    service = os.environ.get('MONITORED_COMPOSE_SERVICE', 'juice-shop')
+    # Read old captures/tests using the former explicit-ID selection if supplied.
     monitored = os.environ.get('MONITORED_CONTAINER_ID', '')
     configured = re.fullmatch('[a-f0-9]{64}', monitored) is not None
     with st.sidebar:
@@ -60,22 +78,28 @@ if view == 'Explore':
         window = st.selectbox('Time window', ['Last captured hour', 'Last captured 24 hours', 'All captured data'])
         categories = st.multiselect('Category', ['process', 'file', 'network', 'other'])
         workloads, _ = frame('SELECT DISTINCT container_id_prefix FROM events WHERE container_id_prefix IS NOT NULL ORDER BY 1')
-        others = [prefix for prefix in workloads['container_id_prefix'].tolist()
-                  if not (configured and len(prefix) >= 12 and monitored.startswith(prefix))]
-        workload = st.selectbox('Workload', ['Selected workload', 'All workloads', *others])
-        if configured:
-            st.caption(f'Monitored container: {monitored[:12]}')
+        others = workloads['container_id_prefix'].tolist()
+        workload = st.selectbox('Workload', ['Selected workload', 'All workloads', 'Unattributed', *others])
+        if project:
+            st.caption(f'Selected service: {project} / {service}')
+            instances, _ = frame("SELECT count(DISTINCT discovered_container_id) AS instances FROM security_events WHERE compose_project = ? AND compose_service = ?", [project, service])
+            st.caption(f"{int(instances.iloc[0]['instances'])} observed instances across imported history")
+        elif configured:
+            st.caption(f'Legacy container selection: {monitored[:12]}')
         else:
-            st.warning('No monitored container configured. Follow the workload-selection steps in the project guide.')
+            st.caption('All containers are retained. Configure a Compose project/service to choose a stable default.')
 
     conditions = []
     parameters = []
     if workload == 'Selected workload':
-        if configured:
+        if project:
+            conditions.append('compose_project = ? AND compose_service = ?')
+            parameters.extend([project, service])
+        elif configured:
             conditions.append('length(container_id_prefix) >= 12 AND starts_with(?, container_id_prefix)')
             parameters.append(monitored)
-        else:
-            conditions.append('false')
+    elif workload == 'Unattributed':
+        conditions.append("attribution != 'matched'")
     elif workload != 'All workloads':
         conditions.append('container_id_prefix = ?')
         parameters.append(workload)
@@ -143,7 +167,7 @@ if view == 'Explore':
 
     st.subheader('File, network, and other observations')
     detail_where = where + (' AND ' if conditions else ' WHERE ') + "category != 'process'"
-    events, _ = frame('SELECT event_id, event_time, category, executable, container_id_prefix, file_path, permission_mask, permission_result, destination_ip, destination_port, socket_state FROM security_events' + detail_where + ' ORDER BY event_time DESC, event_id LIMIT 200', parameters)
+    events, _ = frame('SELECT event_id, event_time, category, executable, container_id_prefix, container_name, compose_project, compose_service, attribution, file_path, permission_mask, permission_result, destination_ip, destination_port, socket_state FROM security_events' + detail_where + ' ORDER BY event_time DESC, event_id LIMIT 200', parameters)
     selection = st.dataframe(events.drop(columns=['event_id']), hide_index=True,
                              on_select='rerun', selection_mode='single-row', key='events', width='stretch')
     st.caption('Latest 200 matching records. Select a row to inspect the complete normalized and original event.')

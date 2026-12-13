@@ -85,11 +85,10 @@ First finish the policy-loading checks in [the security-event guide](security-ev
 The commands below validate and test Vector, then update its service so the new
 file sink is active. Startup may recreate services to apply pending configuration.
 The existing acceptance script only proves execution/exit telemetry.
-Select the running Juice Shop container with
-`python3 scripts/select-workload.py --desktop` before starting/recreating Vector.
-The acceptance check now requires
-selected-workload execution/exit in normalized output and host probes only in
-raw Tetragon logs. See [workload selection](process-noise.md).
+Native discovery no longer requires an ID-selection command. Container lifecycle
+records are staged even before metadata arrives. Native host records without
+container identity remain raw-only; the Desktop namespace helper has a container
+identity and is retained. See [discovery and attribution](process-noise.md).
 
 ```sh
 docker compose -p runtime-visibility-desktop \

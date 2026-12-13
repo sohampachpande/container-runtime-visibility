@@ -17,8 +17,9 @@ by default.
 
 Milestones 1–4 retain their historical evidence below. Milestone 5 is complete
 for the bounded local-lab scope and manual TTL agreed below; milestones 6–10
-are planned, not implemented or verified. Complete
-one agreed step at a time. Docker Desktop remains the primary environment;
+are tracked below: M6 Docker discovery is implemented; Kubernetes validation
+was deferred by the user on 2026-12-13. M7–10 remain planned. Complete one agreed
+step at a time. Docker Desktop remains the primary environment;
 Docker-native discovery comes first, followed by local Kubernetes discovery
 validation; production Kubernetes packaging and shared database serving are deferred.
 
@@ -391,6 +392,21 @@ stopped afterward and real telemetry volumes remained untouched. See the
 
 ## Milestone 6: Native workload discovery and runtime attribution
 
+**Current status — Docker path implemented; Kubernetes deferred, 2026-12-13.**
+The user chose to finish Docker discovery first and defer local Kubernetes
+validation. The criteria below retain the broader M6 target; Docker completion
+does not establish Kubernetes list/watch, owner-chain, service-account, or
+multi-node coverage.
+
+Docker inventory and event watching run separately from Vector/UI. Metadata
+arriving late can enrich retained container evidence at query time; original
+records remain unchanged. This replaces the manual instance-ID filter and
+intentionally retains infrastructure container lifecycle activity too. The UI
+selects stable native Compose project/service metadata, including old instances
+and replicas; ambiguous/unmatched evidence remains accessible. See
+[the implementation and limits](process-noise.md).
+
+
 Discover existing and newly created workloads through platform-native APIs,
 without application instrumentation, per-workload registration, or custom labels.
 Implement Docker Engine discovery against the existing lab first, then validate
@@ -422,6 +438,20 @@ failure mode](process-noise.md#known-assumption-manually-maintained-container-id
    Tetragon collector per observed Linux node and validate policies against
    intended interpreters and tool subprocesses. Verify attribution and coverage
    with fresh probes, including an unrelated workload, and measure resource use.
+
+**Docker acceptance — 2026-12-13**
+
+Native API discovery passed isolated startup/replica/replacement/short-lived
+container checks. Two replicas and two replacements shared one logical service;
+five execution/exit marker pairs, including a pair generated during discovery
+outage, were attributed in reopened DuckDB without ID refresh. Stopped discovery
+reported unhealthy; restart recovered metadata. Original evidence remained
+unchanged and repeat import inserted zero rows. All 40 Python/UI tests and all
+16 Vector tests passed; process acceptance passed with bounded metric labels.
+Resource samples and repeatable commands are in
+[the Docker evidence](process-noise.md#docker-discovery-acceptance--2026-12-13).
+File/network executable scope remains unchanged. Kubernetes validation, agent
+runtime-specific coverage, and broader deployment hardening remain deferred.
 
 ## Milestone 7: Minimal Langfuse and eBPF investigation demo
 

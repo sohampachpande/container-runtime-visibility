@@ -56,9 +56,8 @@ docker compose -p runtime-visibility-desktop \
   test /etc/vector/vector.toml
 docker compose -p runtime-visibility-desktop \
   -f compose.yaml -f compose.desktop.yaml -f compose.demo.yaml up --detach tetragon juice-shop
-python3 scripts/select-workload.py --desktop
 docker compose -p runtime-visibility-desktop \
-  -f compose.yaml -f compose.desktop.yaml -f compose.demo.yaml up --detach
+  -f compose.yaml -f compose.desktop.yaml -f compose.demo.yaml up --detach --build
 ```
 
 No manual host log-directory or checkpoint-volume setup is needed for this
@@ -67,9 +66,9 @@ events...`, and for Vector to begin watching the raw event file.
 
 ## Repeat the live acceptance check
 
-The check below validates scoped execution/exit telemetry: selected Juice Shop
-events reach normalized output and metrics, while host probes remain in raw
-Tetragon logs and are excluded from normalized output.
+The check below validates scoped execution/exit telemetry: Juice Shop events reach normalized output and metrics. The Desktop namespace
+helper is also a container and its lifecycle records are retained; native host
+processes without container identity remain raw-only.
 For the new Milestone 5 policy-loading and file/network probes, follow
 [the security-event guide](security-events.md). Those probes are not yet
 part of the existing acceptance script.
@@ -90,9 +89,8 @@ A second probe executes Node.js inside Juice Shop. Raw events and Linux
 Docker access rather than access to a macOS `/var/log/tetragon` path. Expected
 output includes `observed_node: docker-desktop` and the LinuxKit kernel version.
 The temporary helper exits and is removed; the lab containers stay running.
-The script first verifies that Vector selects the current Juice Shop container.
-Run [workload selection](process-noise.md#select-the-current-container) again
-after recreating the application. The environment file lives outside Git.
+Native discovery replaces manual ID selection; no refresh is needed after
+application recreation. Container-identified helper events are now normalized too.
 The revised check snapshots retained raw-record fingerprints before probing,
 then searches the active file and timestamped rotated `.log` backups for new
 records. It avoids reusing an offset after rotation, but scans retained logs on
@@ -103,7 +101,7 @@ their separate checks; see [the storage evidence](datastore-ingestion.md#verific
 
 ## Inspect output and stop
 
-The optional [query dashboard](datastore-ui.md) adds a fourth container using
+The optional [query dashboard](datastore-ui.md) adds a separate container using
 the `ui` profile. It reads Vector's staging volume read-only and owns a separate
 datastore volume. Include `--profile ui` when managing the full stack with it.
 

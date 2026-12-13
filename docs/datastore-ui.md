@@ -32,12 +32,11 @@ ordinary Compose startup starts the telemetry services; add `compose.demo.yaml` 
 ```sh
 docker compose -p runtime-visibility-desktop \
   -f compose.yaml -f compose.desktop.yaml -f compose.demo.yaml up --detach tetragon juice-shop
-python3 scripts/select-workload.py --desktop
 docker compose -p runtime-visibility-desktop \
   -f compose.yaml -f compose.desktop.yaml -f compose.demo.yaml --profile ui config --quiet
 docker compose -p runtime-visibility-desktop \
   -f compose.yaml -f compose.desktop.yaml -f compose.demo.yaml --profile ui \
-  up --detach --build datastore-ui
+  up --detach --build discovery vector datastore-ui
 ```
 
 Open [the dashboard](http://127.0.0.1:8501) and choose **Import latest**.
@@ -61,7 +60,9 @@ Process arguments, file paths, and original events can contain sensitive data.
 - **Explore** defaults to the selected workload and filters by time window, security
   category, and workload. Time windows are relative to the latest imported
   event for the selected workload, so old captures stay
-  useful. All displayed times are UTC. A Docker prefix is not a full ID or cgroup.
+  useful. Selection uses native Compose project/service metadata across replicas
+  and replacements. All workloads and Unattributed expose other or unmatched
+  evidence; discovery health refreshes every 10 seconds. All displayed times are UTC. A Docker prefix is not a full ID or cgroup.
 - Category counts, an event timeline, and top TCP destinations summarize the
   selection. The timeline shows at most 500 time/category groups; the table
   shows the latest 200 matching file/network/other events. The process table
@@ -78,7 +79,10 @@ The flattened `security_events` view exposes common fields and verified details:
 `event_time`, `category`, `event_type`, `host_name`, `process_exec_id`,
 `container_id_prefix`, `executable`, `arguments`, `file_path`, `permission_mask`,
 `permission_result`, `destination_ip`, `destination_port`, `socket_state`,
-`event_id`, and `normalized_event`.
+`event_id`, and `normalized_event`. Query-time metadata adds `discovered_container_id`,
+`container_name`, `compose_project`, `compose_service`, `workload_key`, and
+`attribution` (`matched`, `unmatched`, or `ambiguous`). Metadata refreshes never
+rewrite original events. See [discovery limits](process-noise.md).
 
 ```sql
 SELECT destination_ip, destination_port, count(*) AS attempts
