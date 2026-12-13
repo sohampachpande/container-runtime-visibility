@@ -7,8 +7,8 @@ evidence and security investigation. The current lab observes process
 execution/exit, selected file-permission checks, and outbound TCP attempts.
 
 This project owns the event schema, Vector pipeline, local storage, and
-investigation UI. Discovery, agent-trace correlation, and detections are
-planned in [the milestone roadmap](milestone.md), which owns future scope and
+investigation UI. Docker discovery is implemented; Kubernetes discovery,
+agent-trace correlation, and detections are planned in [the milestone roadmap](milestone.md), which owns future scope and
 acceptance criteria.
 
 Run one collector per Linux node, separate from workloads. Docker Compose is
@@ -70,9 +70,11 @@ Revisit a database server only when measured needs exceed the local workflow.
 
 ## Collection scope
 
-Process execution/exit events are filtered by one manually selected Compose
-container ID. Refresh selection and recreate Vector/UI after container replacement.
-This is not automatic discovery; see [the failure mode](process-noise.md#known-assumption-manually-maintained-container-identity).
+Process execution/exit events with a container-ID prefix of at least 12 characters
+are retained without waiting for metadata. Docker-native discovery publishes an
+atomic metadata snapshot on a separate volume; the UI joins it at query time by
+host and unambiguous ID prefix. Native Compose labels group service instances.
+Vector and the UI have no Docker socket. See [identity, health, and gaps](process-noise.md).
 
 File and TCP policies match `/nodejs/bin/node` host-wide, independently of
 process-event selection. File paths must use the disposable probe prefix.

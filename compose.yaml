@@ -1,4 +1,27 @@
 services:
+  discovery:
+    build:
+      context: .
+      dockerfile: discovery/Dockerfile
+    mem_limit: 128m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ${DOCKER_SOCKET_PATH:-/var/run/docker.sock}:/var/run/docker.sock
+      - workload-metadata:/metadata
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,time; s=json.load(open('/metadata/docker.json')); assert 0 <= time.time()-s['inventory_at'] < 65 and s['watch_connected'] and not s['error']"]
+      interval: 10s
+      timeout: 3s
+      retries: 2
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   tetragon:
     image: quay.io/cilium/tetragon:v1.7.0
     command: ["--btf", "/var/lib/tetragon/btf"]
@@ -40,9 +63,6 @@ services:
 
   vector:
     image: timberio/vector:0.60.0-alpine
-    env_file:
-      - path: ${WORKLOAD_ENV_FILE:-/tmp/runtime-visibility-workload.env}
-        required: false
     user: "0:0"
     command: ["--config", "/etc/vector/vector.toml", "--threads", "1"]
     mem_limit: 128m
@@ -52,6 +72,7 @@ services:
       - no-new-privileges:true
     depends_on:
       - tetragon
+      - discovery
     volumes:
       - type: bind
         source: ./collector/vector/vector.toml
@@ -76,9 +97,9 @@ services:
 
   datastore-ui:
     profiles: ["ui"]
-    env_file:
-      - path: ${WORKLOAD_ENV_FILE:-/tmp/runtime-visibility-workload.env}
-        required: false
+    environment:
+      MONITORED_COMPOSE_PROJECT: ${MONITORED_COMPOSE_PROJECT:-${COMPOSE_PROJECT_NAME}}
+      MONITORED_COMPOSE_SERVICE: ${MONITORED_COMPOSE_SERVICE:-juice-shop}
     build:
       context: .
       dockerfile: datastore_ui/Dockerfile
@@ -89,9 +110,11 @@ services:
       - no-new-privileges:true
     depends_on:
       - vector
+      - discovery
     volumes:
       - vector-data:/source:ro
       - datastore-data:/data
+      - workload-metadata:/metadata:ro
     ports:
       - "127.0.0.1:8501:8501"
     logging:
@@ -101,6 +124,7 @@ services:
         max-file: "3"
 
 volumes:
+  workload-metadata:
   datastore-data:
   vector-data:
     external: true

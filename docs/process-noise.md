@@ -1,130 +1,106 @@
-# Workload-scoped process telemetry
+# Workload discovery and process telemetry
 
-Process execution/exit records were dominated by the lab itself. One captured
-hour contained 720 dashboard records and 582 Linux VM/runtime records, with
-none from Juice Shop. The dashboard's Docker health check launches shell/Python
-processes every 30 seconds, with additional runtime activity around each check.
+## Current Docker path
 
-The pipeline now retains process lifecycle events only for the selected
-container. This is a workload boundary, not a binary allowlist: shells,
-Python, tools launched by Node, and `docker exec` processes remain eligible when
-their exported Docker identity matches that container.
+M6 replaces manually refreshed container IDs with native Docker Engine inventory
+and lifecycle events. Start the `discovery` service with the stack. All container
+execution/exit events with an exported ID prefix of at least 12 characters reach
+normalized console output, staging, and counters, even when metadata is missing.
+Host lifecycle records without such identity remain in raw Tetragon logs. File,
+network, and other event routing is unchanged.
 
 ```text
-Tetragon raw JSON: unchanged host-wide collection and bounded log retention
-  → Vector normalization and workload-identity match
-      → process_exec / process_exit: selected workload only
-      → file / network / other valid events: existing routing unchanged
-          → normalized console, JSONL staging, and bounded-label metrics
-              → snapshot import → Parquet / DuckDB → grouped dashboard
+Tetragon raw events → Vector normalization → container lifecycle staging
+Docker Engine inventory + events → discovery → atomic metadata snapshot
+                                  ↓ read-only mount
+                         UI / DuckDB query-time attribution
 ```
 
-This reduces new normalized/staged process records and downstream storage.
-It does not reduce Tetragon's kernel work or raw-log volume. Excluded process
-records are ordinary filtered observations, not malformed/rejected records.
-Their raw records remain available until Tetragon's existing retention removes
-them. File/network collection still has the Node.js/protected-prefix limits
-described in [the policy guide](security-events.md).
+Retaining all container lifecycle evidence intentionally increases volume compared
+with the old single-container filter. This includes collector, discovery, UI,
+health-check, and runtime helper processes when they have a container identity.
+Keep low-cardinality metrics and measure storage growth; use UI project/service
+selection to focus investigations rather than discarding unknown instances.
 
-## Select the current container
+## Native metadata and identities
 
-Start Tetragon and Juice Shop first, then resolve the running workload's full
-Docker ID through the host-side setup script. Neither Vector nor the dashboard
-gets access to the Docker socket.
+Discovery uses the Docker SDK's Engine API: an inventory on startup and every
+30 seconds, plus container lifecycle events between inventories. It exports only
+container ID, name, state, daemon/host identity, existing Compose project/service
+labels, last observation, and deletion time. Environment variables, arbitrary
+labels, mounts, and credentials are not exported. This is metadata discovery,
+not application instrumentation or per-container registration.
 
-```sh
-docker compose -p runtime-visibility-desktop \
-  -f compose.yaml -f compose.desktop.yaml -f compose.demo.yaml up --detach tetragon juice-shop
-python3 scripts/select-workload.py --desktop
-docker compose -p runtime-visibility-desktop \
-  -f compose.yaml -f compose.desktop.yaml -f compose.demo.yaml --profile ui \
-  up --detach --build vector datastore-ui
-```
+- Instance: Docker daemon identity plus full container ID.
+- Logical workload: daemon identity plus native Compose project/service labels.
+- Process: existing host plus Tetragon execution identity; never PID alone.
+- Standalone containers: discovered by instance; logical workload stays unknown.
 
-For native Linux, omit `--desktop` and the Desktop Compose flags. Leave out the
-`ui` profile and `datastore-ui` service if the dashboard is not needed.
+The UI joins by exact collector host name and unambiguous container-ID prefix.
+A collision stays `ambiguous`; no match stays `unmatched`. Inspect All workloads
+or Unattributed rather than assuming an empty selected-service view means no
+activity. Replacing containers and replicas share a logical service without
+refreshing an environment file or recreating Vector/UI. Set
+`MONITORED_COMPOSE_PROJECT` and `MONITORED_COMPOSE_SERVICE` to change the default
+investigation scope; the default is this stack's project and `juice-shop`.
+These are UI filters, not discovery registration.
 
-The script atomically writes `MONITORED_CONTAINER_ID` to
-`/tmp/runtime-visibility-workload.env` with owner-only permissions. Both services
-read it via Compose `env_file`. Set `WORKLOAD_ENV_FILE` consistently for the
-script and Compose if a different location outside Git is needed. The exported
-Tetragon prefix must be at least 12 characters and match the beginning of the
-configured full ID; a PID is never substituted for missing container identity.
+## Lifecycle, health, and limits
 
-**Refresh the selection after recreating Juice Shop**, and after losing the
-temporary environment file. Then recreate Vector and the UI so the changed
-environment is applied. Restarting an existing container alone does not reload
-its environment. A stale selection can miss the replacement workload; a missing
-or invalid selection excludes all lifecycle events from staging. The UI shows
-a configuration warning when its selection is missing/invalid. The acceptance
-script checks the live container ID against Vector's configuration before
-generating probes. There is no automatic Docker discovery/watch service.
+Discovery publishes `/metadata/docker.json` atomically on a dedicated named
+volume. The UI reads it without Docker access and refreshes metadata/status every
+10 seconds while open. Imports remain manual. Attribution is a mutable query-time
+view; original normalized events, Parquet, event IDs, and raw Tetragon records are
+unchanged. Late metadata can resolve previously unmatched events.
+
+Deleted-instance metadata is retained for seven days after deletion is observed.
+It survives discovery restarts on the metadata volume. Older historical events
+may become unattributed after metadata expires. Inventory retains existing
+stopped containers. Changing the Docker daemon behind a metadata volume is
+rejected; use a separate volume. Collector hostname must equal Docker's node name
+(the verified Desktop value is `docker-desktop`); mismatches stay unmatched.
+
+A disconnected watch or failed API call is unhealthy. Inventory older than
+65 seconds is stale even if the process died before publishing a disconnection.
+Cached mappings remain usable but the UI warns that current coverage is uncertain.
+Graceful shutdown explicitly marks the watch disconnected. Docker retains limited
+event history: reconciliation recovers surviving instances, but a container
+created and destroyed entirely during a long outage may have no metadata.
+Its available container events are still staged and visible as unmatched.
+Discovery does not guarantee kernel-event delivery or all executable coverage.
+
+Only discovery mounts the Docker socket. The service makes metadata read calls,
+but the socket itself grants powerful daemon access; mounting it read-only would
+not make API requests read-only. Keep it away from Vector/UI. A constrained API
+proxy is future deployment hardening, not an implemented authorization boundary.
+The service has a 128 MiB limit; watch input queues are bounded. Resource pressure
+can block event processing and eventually exceed Docker's replay window.
 
 ## Known assumption: manually maintained container identity
 
-The current lab assumes one selected container and an operator who
-refreshes its ID whenever the container is recreated. A container ID identifies
-one container instance; it is not a stable workload identity. Replicas and
-replacement containers are not discovered automatically.
+Historical behavior before M6: `scripts/select-workload.py` wrote one current ID
+into an environment file; replacement silently excluded new lifecycle events.
+That script remains for legacy deployments, but is unnecessary and unused by the
+current Compose stack. Existing old records are retained. Kubernetes-native
+list/watch and controller/service-account context remain deferred pending a
+local Kubernetes environment; Docker discovery does not fulfill that gate.
 
-**Failure mode:** the saved ID can remain syntactically valid after replacement.
-Vector then excludes the replacement's execution/exit records from normalized
-output, staging, and metrics. The dashboard's missing/invalid-ID warning does
-not detect this stale-but-valid selection, so old data can still appear under
-the monitored-workload label while new process telemetry is absent. Raw
-Tetragon collection continues, subject to its existing log retention.
+## Dashboard lifecycle semantics
 
-The acceptance script detects a mismatch when explicitly run, but it is not a
-continuous freshness check. This manual setup is a lab limitation, not a
-production workload-selection design.
+Process rows are grouped by host plus execution ID; execution/exit become one
+row with executable, parent, arguments, start/end times, duration, and exit status.
+Reused PIDs and hosts do not merge. Missing execution IDs use distinct event IDs.
+No exit observed does not prove that the process is still running. Exit-only rows
+remain identifiable, and missing status is null. Lifecycle filtering uses the
+last observed record; counters count original records, so exec and exit count
+twice while appearing as one row. Read `security_events` for native metadata and
+attribution; the original `process_lifecycles` view retains its existing schema.
 
-**Required follow-up:** select a stable workload identity, such as Compose
-project/service labels, and automatically resolve and refresh its current
-container IDs. Support replacement and multiple matching instances. Reliable
-Docker metadata discovery/enrichment and its access permissions still need a
-design; neither Vector nor the UI currently has Docker socket access.
+## Historical validation before M6
 
-Make missing or stale discovery visibly unhealthy, and verify recreation and
-replica coverage with fresh execution/exit probes before claiming automatic
-workload monitoring. This is pending work, not implemented behavior. The
-Node-only file/network policies remain a separate coverage limitation.
+The following records the prior single-container deployment and its storage
+regressions; it is not current discovery acceptance.
 
-## Dashboard behavior
-
-- Explore defaults to **Selected workload**, with the selected ID prefix
-  visible. **All workloads** and individual historical prefixes remain available.
-  SQL always queries the complete imported database independently of Explore.
-- Time windows use the latest imported event for the selected workload, keeping
-  an old capture usable even when unrelated infrastructure has newer events.
-- Process rows are grouped by **host plus execution ID**. Execution and exit
-  records become one row with executable, parent, arguments, start/exit time,
-  observed duration, exit status/signal, and links to the original records.
-  Reused PIDs and different hosts do not get merged. Missing execution IDs stay
-  separate using event IDs.
-- **No exit observed** is an observation, not proof that the process is running.
-  Exit-only rows have `execution_seen = false`. Duration requires usable start
-  and exit timestamps; missing status stays null instead of inventing success.
-- Lifecycle time filtering uses the last observed record. Charts and counters
-  still count exported records, so an execution and exit can count twice while
-  appearing in one table row. File/network details stay in their own table.
-
-The `process_lifecycles` SQL view exposes the same grouping. For example:
-
-```sql
-SELECT executable, parent_executable, started_at, exited_at,
-       duration_seconds, exit_status, exit_signal, observation
-FROM process_lifecycles
-ORDER BY event_time DESC
-LIMIT 100;
-```
-
-Existing JSONL, snapshots, Parquet, and database rows are preserved. Old
-infrastructure records are still accessible through All workloads or SQL.
-Reimporting a historical staging file can still copy those old records into
-an overlapping snapshot/Parquet batch; native event-ID deduplication remains
-in effect. This change is not retention cleanup or a historical purge.
-
-## Validation
 
 The pinned Vector configuration and 16 transform tests pass. The container test
 suite passes all 26 tests, including lifecycle pairing, PID reuse, cross-host and
@@ -156,3 +132,56 @@ tests also reject metadata changes beyond the first range, reordered rows, and
 extra/missing rows. No history was discarded and no memory limits were raised.
 Row width and the remaining conversion/import operations can still exhaust the
 budget; see [ingestion limits](datastore-ingestion.md#verification-and-limits).
+
+## Docker discovery acceptance — 2026-12-13
+
+On Docker Desktop ARM64 (`7.0.14-linuxkit`), isolated project
+`runtime-visibility-m6-live` used fresh raw/staging/datastore/metadata volumes.
+The repeatable probe is:
+
+```sh
+python3 scripts/verify-discovery.py --desktop
+```
+
+Start the full lab including the UI first. The probe creates a uniquely named
+throwaway Compose workload, scales it to two replicas, and replaces only those
+test containers. It temporarily stops discovery/UI, restores them in `finally`,
+and removes its own probe workload/network. It never deletes telemetry volumes.
+Do not run a separate importer or start maintenance during this test.
+`--project`, repeated `-f`, and `--evidence-dir` support isolated overrides.
+
+Verified results:
+
+- Two replicas and their two replacements were discovered without ID refresh,
+  custom labels, or application registration. All four shared one logical service
+  key. Deleted-instance history survived discovery restart.
+- A standalone short-lived container (100 ms application delay, plus runtime
+  startup) was observed through create/start/die/destroy and retained as deleted.
+- Five unique process markers produced both execution and exit observations,
+  including one generated with discovery stopped. All ten records were matched
+  to the expected native service in reopened DuckDB. File/TCP probes still
+  produced their expected categories. Import retry inserted zero records.
+- The stopped discovery service reported unhealthy, cached attribution survived,
+  and discovery reconnected after restart without recreating Vector or workloads.
+  Unit/UI tests also cover stale inventory, missing metadata, late attribution,
+  ambiguous prefixes, cross-host mismatch, and preserving original events.
+- All 40 Python/UI tests passed, including the existing real bounded-disk-full
+  case. All 16 pinned Vector tests passed. Updated process acceptance retained
+  both Juice Shop and the container-identified Desktop helper with exact original
+  records; metric labels remained exactly host/event type.
+- Final replica creation-to-observation took about 0.48 seconds in one local
+  sample; it includes container startup and is not a latency guarantee. One
+  resource sample was discovery 26.1 MiB/128 MiB, Vector 64.8 MiB/128 MiB,
+  Tetragon 199.6 MiB/256 MiB, UI 33.4 MiB/512 MiB. No limits were raised.
+  The last sampled capture had 557 process, 16 file, and 2 network records;
+  infrastructure is included. This is not a before/after throughput benchmark.
+
+Evidence remains outside Git in
+`/var/folders/ql/3_k62qj12s5djqktwwbs6py80000gn/T/runtime-visibility-m6-live-93aohreq/final/`.
+Kubernetes was explicitly deferred by the user; no local context was configured.
+Docker daemon/network outages and production-scale metadata volume were not
+stress-tested; the live outage check stops/restarts discovery itself.
+
+The isolated acceptance stack was stopped after validation; telemetry/metadata
+volumes were preserved, and the disposable probe workloads/networks were removed.
+Existing Desktop telemetry volumes were untouched.

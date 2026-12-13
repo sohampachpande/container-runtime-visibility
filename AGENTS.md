@@ -39,15 +39,17 @@ output before promising fields or coverage.
 
 - Run one host-level Tetragon collector per Linux node, separate from workloads.
   Do not replace it with a custom general-purpose eBPF collector.
-- Workload selection currently resolves one running Compose container ID.
-  Refresh it after container replacement and recreate Vector and the UI.
-  File and network policy executable filters are host-wide, not container filters.
+- Docker workload discovery uses native inventory/events and a read-only metadata
+  snapshot in the UI; no per-container selection refresh is required. Container
+  lifecycle evidence is retained independently of metadata. File and network
+  policy executable filters remain host-wide, not container filters.
 - The bundled file/network policies match Juice Shop's `/nodejs/bin/node`; file
   matching is restricted to a disposable probe prefix. Other applications need
   suitable policy configuration and live validation.
-- Automatic discovery, enforcement, anomaly detection and agent/OTel correlation
-  are future work. Kubernetes is a future DaemonSet deployment, not the current
-  target. ClickHouse is a possible future server if measured needs justify it.
+- Docker-native discovery is implemented. Kubernetes discovery/validation is
+  user-deferred; enforcement is out of scope. Anomaly detection and agent/OTel
+  correlation remain future work. ClickHouse is a possible future server if
+  measured needs justify it.
 - OOM collection is outside the current pipeline. Preserve the standalone
   exercise in `archive/oom/`.
 
@@ -58,7 +60,9 @@ output before promising fields or coverage.
 - `compose.demo.yaml`: optional OWASP Juice Shop workload.
 - `collector/tetragon/`: collector configuration and tracing policies.
 - `collector/vector/vector.toml`: normalization, filters, routing and Vector tests.
-- `scripts/select-workload.py`: select one Compose service container.
+- `discovery/`: Docker-native metadata inventory/events and persistent history.
+- `scripts/verify-discovery.py`: disposable replica/replacement/outage acceptance.
+- `scripts/select-workload.py`: legacy single-container selection (unused by current Compose).
 - `scripts/verify-pipeline.py`: Desktop/demo process-pipeline acceptance probe.
 - `scripts/probe-security-events.js`: demo file/network probe.
 - `scripts/ingest_events.py`, `datastore_ui/`, `queries/`: storage and UI.
@@ -79,7 +83,7 @@ Docker Desktop is the default development environment. For the demo combine
 name `runtime-visibility-desktop`; see `docs/docker-desktop.md`. Tetragon
 observes Docker Desktop's Linux VM kernel, not macOS. Compose rendering checks
 configuration only. `python3 scripts/verify-pipeline.py --desktop` tests process
-telemetry against a running, selected demo; it does not test a fresh deployment
+telemetry against a running demo; it does not test a fresh deployment
 or file/network policies. See `docs/security-events.md` for those probes.
 
 The Python suite is `python3 -m unittest discover -s tests` with the dependencies

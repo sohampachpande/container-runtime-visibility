@@ -50,13 +50,14 @@ Eleven pinned-image tests cover the original lifecycle behavior, both new
 mappings, optional fields, unknown payloads, rejection, and label isolation.
 Five additional tests cover workload routing. The full suite has 16 tests.
 
-The normalized `workload.monitored` flag compares the exported Docker prefix to
-the configured full `MONITORED_CONTAINER_ID`. The `workload_events` filter keeps
-only selected-workload execution/exit records before console, staging, and
-metrics. File/network/other records retain their existing routing. Missing or
-invalid selection excludes lifecycle records; it does not broaden collection.
-See [workload selection and process grouping](process-noise.md). Raw Tetragon
-collection remains host-wide, and no executable is globally excluded.
+The `workload_events` filter now keeps container lifecycle records with an
+exported container-ID prefix of at least 12 characters, independently of metadata
+availability. Host lifecycle records without that identity remain raw-only.
+File/network/other routing is unchanged. All container infrastructure activity
+can now contribute to counters; labels remain bounded. The former
+`workload.monitored` flag and startup-ID environment comparison are removed.
+Attribution and stable UI scope come from [native Docker discovery](process-noise.md)
+at query time. Unknown container metadata never causes lifecycle evidence loss.
 
 The counter increases once per normalized record and has exactly two labels:
 host and event type. The `event_type` label uses `metric_event_type`, a bounded

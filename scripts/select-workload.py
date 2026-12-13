@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Select one running Compose service container for process telemetry and the UI."""
+"""Legacy single-container selector; current Compose uses native discovery instead."""
 
 import argparse
 import json

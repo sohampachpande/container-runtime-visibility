@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify scoped telemetry: retain Juice Shop and keep host probes only in raw logs."""
+"""Verify container telemetry and raw preservation without manual ID selection."""
 
 import argparse
 import datetime
@@ -18,10 +18,19 @@ def docker(*args):
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--desktop', action='store_true', help='Test Docker Desktop Linux VM using compose.desktop.yaml')
+parser.add_argument('--project', help='Compose project name')
+parser.add_argument('-f', '--file', action='append', dest='files')
+parser.add_argument('--metrics-url', default='http://127.0.0.1:9598/metrics')
+parser.add_argument('--helper-image', default='ubuntu:24.04', help='Image containing nsenter, sh, and sleep')
 args = parser.parse_args()
-compose = ['compose', '-f', 'compose.yaml', '-f', 'compose.demo.yaml']
-if args.desktop:
-    compose = ['compose', '-p', 'runtime-visibility-desktop', '-f', 'compose.yaml', '-f', 'compose.desktop.yaml', '-f', 'compose.demo.yaml']
+compose = ['compose']
+project = args.project or ('runtime-visibility-desktop' if args.desktop else None)
+if project:
+    compose += ['-p', project]
+files = args.files or (['compose.yaml', 'compose.desktop.yaml', 'compose.demo.yaml']
+                       if args.desktop else ['compose.yaml', 'compose.demo.yaml'])
+for file in files:
+    compose += ['-f', file]
 
 vector_id = docker(*compose, 'ps', '--quiet', 'vector').strip()
 juice_id = docker(*compose, 'ps', '--quiet', 'juice-shop').strip()
@@ -32,7 +41,7 @@ kernel = docker('exec', tetragon_id, 'uname', '-r').strip()
 
 
 def samples():
-    with urllib.request.urlopen('http://127.0.0.1:9598/metrics', timeout=3) as response:
+    with urllib.request.urlopen(args.metrics_url, timeout=3) as response:
         text = response.read().decode()
     result = {}
     for line in text.splitlines():
@@ -55,10 +64,6 @@ else:
 
 started = datetime.datetime.now(datetime.timezone.utc).isoformat()
 container = json.loads(docker('inspect', juice_id))[0]
-vector = json.loads(docker('inspect', vector_id))[0]
-selection = next((value.split('=', 1)[1] for value in vector['Config']['Env']
-                  if value.startswith('MONITORED_CONTAINER_ID=')), '')
-assert selection == container['Id'], 'Run scripts/select-workload.py and recreate Vector to select the current Juice Shop container'
 marker = f'compose_pipeline_probe_{uuid.uuid4().hex}'
 expected_raw = {}
 
@@ -80,7 +85,7 @@ seen_raw = {fingerprint for fingerprint, event in raw_events()}
 if args.desktop:
     host = subprocess.Popen([
         'docker', 'run', '--rm', '--privileged', '--pid=host', '--uts=host',
-        '--cgroupns=host', 'ubuntu:24.04', 'nsenter', '-t', '1', '-m', '-u', '-n', '-i',
+        '--cgroupns=host', '--entrypoint', 'nsenter', args.helper_image, '-t', '1', '-m', '-u', '-n', '-i',
         'sh', '-c', 'sleep 2 & probe_pid=$!; echo "$probe_pid"; wait "$probe_pid"',
     ], stdout=subprocess.PIPE, text=True)
     host_pid = int(host.stdout.readline().strip())
@@ -124,8 +129,9 @@ while time.monotonic() < deadline:
             continue
         for name, raw in expected_raw.items():
             if event.get('tetragon') == raw:
-                assert not name.startswith('host_'), 'Infrastructure process event passed the workload filter'
-                kind = 'process_exit' if name == 'container_exit' else 'process_exec'
+                if name.startswith('host_') and not args.desktop:
+                    raise AssertionError('Native host event passed the container filter')
+                kind = 'process_exit' if name.endswith('_exit') else 'process_exec'
                 assert event['event_type'] == kind
                 assert event['process'] == raw[kind]['process']
                 assert event['host']['name'] == raw['node_name'] == node
@@ -139,15 +145,15 @@ while time.monotonic() < deadline:
         after.get((node, kind), 0) > before.get((node, kind), 0)
         for kind in ('process_exec', 'process_exit')
     )
-    if len(matched) == 2 and counters_advanced:
+    if len(matched) == (4 if args.desktop else 2) and counters_advanced:
         break
     time.sleep(0.2)
-assert len(matched) == 2, matched
+assert len(matched) == (4 if args.desktop else 2), matched
 for kind in ('process_exec', 'process_exit'):
     key = (node, kind)
     assert after.get(key, 0) > before.get(key, 0), (kind, before, after)
 print(json.dumps({'observed_node': node, 'observed_kernel': kernel, 'matched_events': matched,
-    'host_probes_retained_only_in_raw': True, 'counter_deltas': {
+    'host_probes_retained_only_in_raw': not args.desktop, 'desktop_helper_has_container_identity': args.desktop, 'counter_deltas': {
     kind: after.get((node, kind), 0) - before.get((node, kind), 0)
     for kind in ('process_exec', 'process_exit')},
     'metric_label_keys': ['event_type', 'host']}, indent=2))
