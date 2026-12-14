@@ -7,6 +7,35 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+from src.datastore_ui.correlation import run_events
+
+
+def render_runtime(store, trace_id, roots):
+    st.subheader('Runtime events during this run')
+    if len(roots) != 1:
+        st.info('Runtime correlation needs one root span in this selection.')
+        return
+    container_id, host, start_ns, end_ns = roots[0]
+    if not container_id or not host:
+        st.info('Runtime correlation needs an unambiguous Docker container identity.')
+        return
+    columns, rows, _ = run_events(store, trace_id, container_id, host, start_ns, end_ns)
+    st.caption('Candidate associations use container identity and event time. Offsets are measured from the root span start.')
+    if not rows:
+        st.info('No imported runtime events match this container and run window.')
+        return
+    events = pd.DataFrame(rows[:200], columns=columns)
+    if len(rows) > 200:
+        st.caption('Showing the first 200 runtime candidates in this run.')
+    selection = st.dataframe(events.drop(columns=['event_id']), hide_index=True,
+                             on_select='rerun', selection_mode='single-row',
+                             key=f'run-events-{trace_id}-{container_id}', width='stretch')
+    if selection.selection.rows and selection.selection.rows[0] < len(events):
+        event_id = events.iloc[selection.selection.rows[0]]['event_id']
+        detail = store.query('SELECT normalized_event FROM events WHERE event_id = ?', [event_id])[1]
+        if detail:
+            st.json(json.loads(detail[0][0]))
+
 
 def render(store, where, parameters):
     columns, rows, _ = store.query('''SELECT trace_id, min(start_ns) AS started_ns,
@@ -29,6 +58,9 @@ def render(store, where, parameters):
     trace = choices[selected]
     selected_where = where + (' AND ' if where else ' WHERE ') + 'trace_id = ?'
     selected_parameters = [*parameters, selected]
+    roots = store.query('''SELECT discovered_container_id, host_name, start_ns, end_ns
+        FROM agent_spans''' + selected_where + ' AND parent_span_id IS NULL LIMIT 2', selected_parameters)[1]
+    origin_ns = roots[0][2] if len(roots) == 1 else trace['started_ns']
     if trace['mode'] == 'test':
         st.info('Deterministic demo: the application reports test mode. Model spans are simulated; no LLM was called.')
     metrics = store.query('''SELECT count(*), count(tool_name),
@@ -43,8 +75,8 @@ def render(store, where, parameters):
         tool_name, start_ns, end_ns, status, attribution, service_name
         FROM agent_spans''' + selected_where + ' ORDER BY start_ns, span_id LIMIT 200', selected_parameters)
     spans = pd.DataFrame(rows, columns=columns)
-    spans['start_ms'] = (spans['start_ns'] - trace['started_ns']) / 1e6
-    spans['end_ms'] = (spans['end_ns'] - trace['started_ns']) / 1e6
+    spans['start_ms'] = (spans['start_ns'] - origin_ns) / 1e6
+    spans['end_ms'] = (spans['end_ns'] - origin_ns) / 1e6
     spans['duration_ms'] = (spans['end_ns'] - spans['start_ns']) / 1e6
     spans['label'] = [f"{index + 1}. {row['tool_name'].replace('_', ' ').title() if pd.notna(row['tool_name']) else row['name']}"
                       for index, row in spans.iterrows()]
@@ -66,3 +98,4 @@ def render(store, where, parameters):
                                format_func=lambda value: spans.loc[spans['span_id'] == value, 'label'].iloc[0])
         original = store.query('SELECT original FROM spans WHERE trace_id = ? AND span_id = ?', [selected, span_id])[1][0][0]
         st.json(json.loads(original))
+    render_runtime(store, selected, roots)

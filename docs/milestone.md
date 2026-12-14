@@ -504,8 +504,12 @@ and existing regression tests passed, as did 17 Vector tests. Both runtime and
 trace staging use the explicit manual seven-day TTL. See
 [reproduction and limits](agent-demo.md#recorded-acceptance--2026-12-13).
 
-The subsequent UI step adds duplicate-safe span import, container selection,
-and an OTel waterfall beside eBPF evidence. Regression tests cover container
+The UI adds duplicate-safe span import, container selection, and an OTel waterfall
+beside eBPF evidence. The Docker correlation view uses the selected root span's
+window and resolved container identity to show runtime candidates and mark
+overlapping observed runs or tool spans. Vector adds versioned correlation fields
+to staged OTLP batches, with legacy batch support in the importer.
+Regression tests cover container
 filtering, original preservation, retries, malformed batches, late/ambiguous
 identity, and offline span retention. Exact run-to-process correlation and
 real-model acceptance remain open. TLS probes are dropped; no inference costs

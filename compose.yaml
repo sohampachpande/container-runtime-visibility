@@ -99,7 +99,7 @@ services:
     profiles: ["ui"]
     environment:
       MONITORED_COMPOSE_PROJECT: ${MONITORED_COMPOSE_PROJECT:-${COMPOSE_PROJECT_NAME}}
-      MONITORED_COMPOSE_SERVICE: ${MONITORED_COMPOSE_SERVICE:-juice-shop}
+      MONITORED_COMPOSE_SERVICE: ${MONITORED_COMPOSE_SERVICE:-}
     build:
       context: .
       dockerfile: src/datastore_ui/Dockerfile

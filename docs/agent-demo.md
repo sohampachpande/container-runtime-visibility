@@ -51,6 +51,13 @@ lossy UTF-8 replacement. Trace files are normalized JSON, not original protobuf
 wire bytes. Do not send these files through the Tetragon-only importer. OTLP
 batches can be retried; the dashboard deduplicates on trace/span IDs.
 
+In **OTel / APM**, select a trace to see **Runtime events during this run**.
+The table uses the selected root span's time window and an unambiguous Docker
+container match. Its offsets share the waterfall's origin. Select a row to see
+the original evidence. A candidate can overlap one tool, multiple tools, or
+another observed run. Startup and exporter activity outside the root window
+remain in the eBPF tab. Import again to include late arrivals.
+
 ## Run on Docker Desktop
 
 From the repository root, build the app:
@@ -203,7 +210,7 @@ The agent source and Dockerfile live in `demo/agent_app/`.
 Start the optional UI against the agent stack:
 
 ```sh
-MONITORED_COMPOSE_SERVICE=agent docker compose -p runtime-visibility-desktop \
+docker compose -p runtime-visibility-desktop \
   -f compose.yaml -f compose.desktop.yaml -f compose.agent.yaml --profile ui \
   up -d --build datastore-ui
 ```
@@ -212,8 +219,9 @@ Open [the dashboard](http://127.0.0.1:8501), choose **Import latest**, then sele
 the demo container under **Container**. The selector and both Explore tabs
 are scoped to the configured Compose project (the UI stack’s project by
 default); unrelated projects and unknown identities are omitted. Discovery
-remains daemon-wide. Stopped containers remain selectable
-while discovery retains their metadata. **eBPF events** shows process lifecycles,
+remains daemon-wide. Completed runs retained in Docker appear in the selector.
+Set `MONITORED_COMPOSE_SERVICE=agent` to list just the agent service.
+**eBPF events** shows process lifecycles,
 file-permission checks, TCP attempts, and original records. **OTel / APM** shows
 a trace selector, span timing waterfall, tool/model request counts, span errors,
 and original span/resource/scope JSON. TestModel requests are explicitly labeled

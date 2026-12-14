@@ -41,8 +41,8 @@ A collision stays `ambiguous`; no match stays `unmatched`. Inspect All workloads
 or Unattributed rather than assuming an empty selected-service view means no
 activity. Replacing containers and replicas share a logical service without
 refreshing an environment file or recreating Vector/UI. Set
-`MONITORED_COMPOSE_PROJECT` and `MONITORED_COMPOSE_SERVICE` to change the default
-investigation scope; the default is this stack's project and `juice-shop`.
+`MONITORED_COMPOSE_PROJECT` to change the default investigation scope from this
+stack's project. Set `MONITORED_COMPOSE_SERVICE` to narrow it to one service.
 These are UI filters, not discovery registration.
 
 ## Lifecycle, health, and limits

@@ -95,41 +95,49 @@ else:
 view = st.radio('View', ['Explore', 'SQL'], horizontal=True, key='view', label_visibility='collapsed')
 if view == 'Explore':
     project = os.environ.get('MONITORED_COMPOSE_PROJECT', '')
-    # Native identities include discovered containers even before evidence is imported.
-    containers, _ = frame('''SELECT DISTINCT container_id, name, project, service, host_name
-        FROM workload_lookup WHERE length(container_id_prefix) = 64 AND matches = 1
-        ORDER BY project, service, name''')
+    service = os.environ.get('MONITORED_COMPOSE_SERVICE', '')
+    inventory_filter = 'length(container_id_prefix) = 64 AND matches = 1'
+    inventory_parameters = []
     if project:
-        containers = containers[containers['project'] == project]
-    options = {'all': 'All containers in this project' if project else 'All containers'}
+        inventory_filter += ' AND present AND project = ?'
+        inventory_parameters.append(project)
+        if service:
+            inventory_filter += ' AND service = ?'
+            inventory_parameters.append(service)
+    containers, _ = frame('''SELECT DISTINCT container_id, name, project, service, host_name
+        FROM workload_lookup WHERE ''' + inventory_filter + ' ORDER BY project, service, name',
+        inventory_parameters)
+    all_label = f'All {service} containers' if project and service else 'All containers'
+    options = {'all': all_label} if len(containers) != 1 or not project or not service else {}
     if not project:
         options['unattributed'] = 'Unattributed evidence'
     for _, row in containers.iterrows():
         options[row['container_id']] = f"{row['name'] or row['container_id'][:12]} · {row['container_id'][:12]}"
-    unknown, _ = frame('''SELECT DISTINCT container_id_prefix FROM security_events
-        WHERE attribution != 'matched' AND container_id_prefix IS NOT NULL ORDER BY 1''')
     if not project:
+        unknown, _ = frame('''SELECT DISTINCT container_id_prefix FROM security_events
+            WHERE attribution != 'matched' AND container_id_prefix IS NOT NULL ORDER BY 1''')
         for prefix in unknown['container_id_prefix']:
             options['prefix:' + prefix] = f'Unknown container · {prefix}'
-    preferred = containers[(containers['project'] == os.environ.get('MONITORED_COMPOSE_PROJECT', '')) &
-                           (containers['service'] == os.environ.get('MONITORED_COMPOSE_SERVICE', 'agent'))]
-    default = preferred.iloc[0]['container_id'] if not preferred.empty else 'all'
+    default = containers.iloc[0]['container_id'] if project and service and not containers.empty else 'all'
     legacy = os.environ.get('MONITORED_CONTAINER_ID', '')
     if default == 'all' and legacy:
         default = next((key for key in options if key.startswith('prefix:') and legacy.startswith(key[7:])), 'all')
     with st.sidebar:
         st.header('Container filters')
         if project:
-            st.caption(f'Compose project: {project}')
+            st.caption(f'Compose project: {project}' + (f' · Service: {service}' if service else ''))
+            if containers.empty:
+                st.info('No existing Docker containers match this workload.')
         chosen = st.selectbox('Container', list(options), index=list(options).index(default), format_func=options.get)
         window = st.selectbox('Time window', ['Last captured hour', 'Last captured 24 hours', 'All captured data'])
     conditions, parameters = [], []
     trace_conditions, trace_parameters = [], []
     if project:
-        conditions.append('compose_project = ?')
-        parameters.append(project)
-        trace_conditions.append('discovered_container_id IN (SELECT container_id FROM workload_lookup WHERE project = ? AND matches = 1)')
-        trace_parameters.append(project)
+        observed = 'discovered_container_id IN (SELECT container_id FROM workload_lookup WHERE ' + inventory_filter + ')'
+        conditions.append(observed)
+        parameters.extend(inventory_parameters)
+        trace_conditions.append(observed)
+        trace_parameters.extend(inventory_parameters)
     if chosen == 'unattributed':
         conditions.append("attribution != 'matched'")
         trace_conditions.append("attribution != 'matched'")

@@ -8,8 +8,10 @@ import time
 import unittest
 
 from src.datastore_ui.store import Store
+from src.datastore_ui.correlation import run_events
 from src.discovery.docker_discovery import Inventory
 from src.ingestion.retain_events import retain
+from test_datastore_ui import event
 
 
 def batch(identity='a' * 12, trace_id='1' * 32, tool='read_document'):
@@ -52,6 +54,51 @@ class TraceTests(unittest.TestCase):
 
     def tearDown(self):
         self.temporary.cleanup()
+
+    def test_late_trace_and_overlaps_preserve_runtime_candidates(self):
+        self.store.source.mkdir()
+        timestamp = '2026-10-28T12:00:00.001500Z'
+        candidate = event(1, 'file')
+        candidate['timestamp'] = timestamp
+        foreign = event(2, 'network')
+        foreign['timestamp'] = timestamp
+        foreign['container']['id_prefix'] = 'b' * 31
+        outside = event(3)
+        outside['timestamp'] = '2026-10-28T12:00:01Z'
+        (self.store.source / 'events.jsonl').write_text(
+            ''.join(json.dumps(record) + '\n' for record in [candidate, foreign, outside]))
+        self.store.import_latest()
+        self.store.sync_discovery(discovery(self.root / 'docker.json').path)
+        projected = batch()
+        projected['correlation_schema_version'] = 1
+        resource = projected['resourceSpans'][0]
+        resource['container_identity'] = 'a' * 12
+        spans = resource['scopeSpans'][0]['spans']
+        for span, tool in zip(spans, [None, 'read_document']):
+            span['correlation'] = {'start_ns': span['startTimeUnixNano'],
+                                   'end_ns': span['endTimeUnixNano'],
+                                   'run_id': 'run-a' if tool is None else None, 'tool_name': tool}
+        root = spans[0]
+        with self.file.open('w') as capture:
+            capture.write(json.dumps(projected) + '\n')
+        self.store.import_latest_traces()
+        args = (self.store, root['traceId'], 'a' * 64, 'test-host',
+                root['startTimeUnixNano'], root['endTimeUnixNano'])
+        _, rows, _ = run_events(*args)
+        self.assertEqual([(row[1], row[-1]) for row in rows],
+                         [(1.5, 'Same container, during read_document')])
+        duplicate_tool = {**spans[1], 'spanId': 'c' * 16}
+        spans.append(duplicate_tool)
+        self.file.write_text(json.dumps(projected) + '\n')
+        self.store.import_latest_traces()
+        self.assertEqual([row[-1] for row in run_events(*args)[1]],
+                         ['Ambiguous: overlapping tool spans'])
+        with self.file.open('a') as capture:
+            capture.write(json.dumps(batch(trace_id='2' * 32)) + '\n')
+        self.store.import_latest_traces()
+        self.store.import_latest_traces()
+        self.assertEqual([row[-1] for row in run_events(*args)[1]],
+                         ['Ambiguous: overlapping observed runs'])
 
     def test_duplicate_retry_growth_partial_tail_and_original_preservation(self):
         first = batch()

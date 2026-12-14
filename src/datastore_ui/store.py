@@ -119,6 +119,7 @@ class Store:
             connection.execute('''CREATE TABLE IF NOT EXISTS workload_lookup (
                 host_name VARCHAR, container_id_prefix VARCHAR, matches BIGINT,
                 container_id VARCHAR, name VARCHAR, project VARCHAR, service VARCHAR, workload_key VARCHAR)''')
+            connection.execute('ALTER TABLE workload_lookup ADD COLUMN IF NOT EXISTS present BOOLEAN DEFAULT false')
             connection.execute(VIEW)
             connection.execute(LIFECYCLES)
             connection.execute(f'CREATE TABLE IF NOT EXISTS spans ({SPAN_TABLE})')
@@ -147,13 +148,13 @@ class Store:
             row = [item.get(field) for field in fields]
             if any(value is not None and not isinstance(value, str) for value in row):
                 raise ValueError('Invalid discovery metadata')
-            records.append(row)
+            records.append([*row, item.get('deleted_at') is None and item.get('state') != 'deleted'])
         with self.lock, duckdb.connect(str(self.database), config={'threads': 1, 'memory_limit': '128MB'}) as connection:
             connection.execute('BEGIN TRANSACTION')
             try:
-                connection.execute('CREATE TEMP TABLE discovered (host_name VARCHAR, container_id VARCHAR, name VARCHAR, project VARCHAR, service VARCHAR, workload_key VARCHAR)')
+                connection.execute('CREATE TEMP TABLE discovered (host_name VARCHAR, container_id VARCHAR, name VARCHAR, project VARCHAR, service VARCHAR, workload_key VARCHAR, present BOOLEAN)')
                 if records:
-                    connection.executemany('INSERT INTO discovered VALUES (?,?,?,?,?,?)', records)
+                    connection.executemany('INSERT INTO discovered VALUES (?,?,?,?,?,?,?)', records)
                 connection.execute('DELETE FROM workload_lookup')
                 connection.execute('''INSERT INTO workload_lookup
                     SELECT host_name, substr(container_id, 1, prefix_length), count(*),
@@ -161,7 +162,8 @@ class Store:
                            CASE WHEN count(*) = 1 THEN any_value(name) END,
                            CASE WHEN count(*) = 1 THEN any_value(project) END,
                            CASE WHEN count(*) = 1 THEN any_value(service) END,
-                           CASE WHEN count(*) = 1 THEN any_value(workload_key) END
+                           CASE WHEN count(*) = 1 THEN any_value(workload_key) END,
+                           count(*) = 1 AND bool_or(present)
                     FROM discovered CROSS JOIN range(12, 65) AS prefixes(prefix_length)
                     GROUP BY host_name, substr(container_id, 1, prefix_length)''')
                 connection.execute('COMMIT')
