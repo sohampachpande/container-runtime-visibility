@@ -85,6 +85,11 @@ class DashboardTests(unittest.TestCase):
                 output.write(json.dumps(batch('c' * 12, '3' * 32)) + '\n')
             meta.record('c' * 64, 'other-agent', {'com.docker.compose.project': 'other',
                         'com.docker.compose.service': 'agent'}, 'running', 1)
+            meta.record('d' * 64, 'removed-agent', {'com.docker.compose.project': 'demo',
+                        'com.docker.compose.service': 'agent'}, 'deleted', 1)
+            meta.record('e' * 64, 'agent-docs', {'com.docker.compose.project': 'demo',
+                        'com.docker.compose.service': 'agent-docs'}, 'running', 1)
+            meta.state['instances'][1]['state'] = 'exited'
             meta.publish()
             with patch.dict(os.environ, {'STAGING_DIR': str(source), 'TRACE_DIR': str(traces),
                     'DATASTORE_DIR': str(root / 'data'), 'DISCOVERY_FILE': str(meta.path),
@@ -118,11 +123,22 @@ class DashboardTests(unittest.TestCase):
                 container = next(select for select in app.selectbox if select.label == 'Container')
                 self.assertEqual(len(container.options), 3)
                 self.assertFalse(any('other-agent' in option for option in container.options))
+                self.assertFalse(any('removed-agent' in option or 'agent-docs' in option
+                                     for option in container.options))
                 container.set_value('all').run()
                 metrics = {metric.label: metric.value for metric in app.metric}
                 self.assertEqual(metrics['Process'], '3')
                 self.assertEqual(metrics['File'], '1')
                 self.assertEqual(len(next(select for select in app.selectbox if select.label == 'Trace').options), 2)
+
+                with patch.dict(os.environ, {'MONITORED_COMPOSE_SERVICE': ''}):
+                    app = AppTest.from_file('src/datastore_ui/app.py', default_timeout=15).run()
+                    container = next(select for select in app.selectbox if select.label == 'Container')
+                    self.assertEqual(container.value, 'all')
+                    self.assertEqual(len(container.options), 4)
+                    self.assertTrue(any('agent-docs' in option for option in container.options))
+                    self.assertFalse(any('removed-agent' in option or 'other-agent' in option
+                                         for option in container.options))
 
     def test_empty_state_and_import_query_flow(self):
         from streamlit.testing.v1 import AppTest

@@ -57,15 +57,13 @@ Process arguments, file paths, and original events can contain sensitive data.
 
 - **Import latest** adds runtime records and OTLP spans, deduplicating by
   event ID or trace/span IDs respectively. Repeated inputs do not duplicate native table rows.
-- **Container** selects one discovered Docker instance, including retained stopped
-  instances. When `MONITORED_COMPOSE_PROJECT` is set (Compose defaults it to
-  the UI stack’s project name), the list and both Explore tabs include only
-  containers attributed to that project. **All containers in this project**
-  keeps that boundary. Unknown identities are omitted because their project
-  cannot be established. Without a project setting, **All containers** and
-  **Unattributed evidence** expose broader or unmatched evidence. Discovery
-  still inventories the daemon; this is a UI filter, not an access-control
-  boundary. SQL and the stored-record count remain datastore-wide. Explore has separate **eBPF events** and **OTel / APM** tabs.
+- **Container** defaults to all existing Docker instances in the stack's Compose
+  project. Set `MONITORED_COMPOSE_SERVICE` to narrow the list and Explore views
+  to one service. Exited containers still in Docker remain selectable.
+  Removed instances stay in discovery history for attribution and can be
+  investigated with SQL. Without a project setting, **All containers** and
+  **Unattributed evidence** expose broader or unmatched evidence. Explore has
+  separate **eBPF events** and **OTel / APM** tabs.
   Both share container/time filters; the category filter affects only eBPF events.
   Time windows are relative to the latest imported event or span for that
   container, so old captures stay useful. Discovery health refreshes every
