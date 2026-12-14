@@ -26,7 +26,7 @@ def retain(directory, cutoff, budget_bytes, apply=False):
     database = directory / 'events.duckdb'
     if not database.is_file() or database.is_symlink():
         raise ValueError('Expected an existing, regular events.duckdb')
-    if any((directory / name).is_symlink() for name in ('captures', 'parquet')):
+    if any((directory / name).is_symlink() for name in ('captures', 'parquet', 'trace-captures')):
         raise ValueError('Refusing symlinked artifact directories')
     before = usage(directory)
     expired = []
@@ -35,6 +35,19 @@ def retain(directory, cutoff, budget_bytes, apply=False):
         try:
             rows = connection.execute('SELECT count(*) FROM events WHERE event_time < ?',
                                       [cutoff]).fetchone()[0]
+            has_spans = connection.execute("SELECT count(*) FROM information_schema.tables WHERE table_name = 'spans'").fetchone()[0]
+            span_cutoff = connection.execute('SELECT epoch_ns(?::TIMESTAMPTZ)', [cutoff]).fetchone()[0]
+            expired_spans = connection.execute('SELECT count(*) FROM spans WHERE end_ns < ?', [span_cutoff]).fetchone()[0] if has_spans else 0
+            has_span_batches = connection.execute("SELECT count(*) FROM information_schema.tables WHERE table_name = 'span_batches'").fetchone()[0]
+            if has_span_batches:
+                for (batch_id,) in connection.execute('SELECT batch_id FROM span_batches WHERE latest_end_ns < ?', [span_cutoff]).fetchall():
+                    if not DIGEST.fullmatch(batch_id):
+                        raise ValueError('Unexpected trace batch identity')
+                    capture = directory / 'trace-captures' / (batch_id + '.jsonl')
+                    if capture.is_symlink():
+                        raise ValueError('Refusing a symlinked trace capture')
+                    if capture.exists():
+                        expired.append(capture)
             has_ledger = connection.execute(
                 "SELECT count(*) FROM information_schema.tables WHERE table_name = 'imported_batches'").fetchone()[0]
             batches = connection.execute('SELECT batch_id, parquet_name FROM imported_batches').fetchall() if has_ledger else []
@@ -61,6 +74,8 @@ def retain(directory, cutoff, budget_bytes, apply=False):
                 if previous is not None and cutoff < previous:
                     raise ValueError('Retention cutoff cannot move backwards')
                 connection.execute('DELETE FROM events WHERE event_time < ?', [cutoff])
+                if has_spans:
+                    connection.execute('DELETE FROM spans WHERE end_ns < ?', [span_cutoff])
                 connection.execute('DELETE FROM retention_state')
                 connection.execute('INSERT INTO retention_state VALUES (?)', [cutoff])
             connection.execute('COMMIT')
@@ -75,6 +90,7 @@ def retain(directory, cutoff, budget_bytes, apply=False):
             connection.execute('CHECKPOINT')
     after = usage(directory)
     return {'applied': apply, 'cutoff': cutoff.isoformat(), 'expired_rows': rows,
+            'expired_spans': expired_spans,
             'expired_files': [str(path.relative_to(directory)) for path in expired],
             'bytes_before': before, 'bytes_after': after, 'budget_bytes': budget_bytes,
             'over_budget': after > budget_bytes}

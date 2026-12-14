@@ -14,7 +14,8 @@ observe the system activity behind an agent's actions?
 This project builds on my experience with OpenTelemetry (OTel), adding kernel
 and container telemetry as another source of visibility. The longer-term goal
 is to connect that activity to agent runs and tool calls. That correlation is
-future work; the current lab uses OWASP Juice Shop as its demo workload.
+future work. The lab includes OWASP Juice Shop plus an instrumented Pydantic AI
+workspace assistant whose traces are staged separately through Vector.
 
 ## What We Built
 
@@ -60,10 +61,12 @@ Milestones 7–10 are planned.** See [milestones and verified evidence](docs/mil
 | Area | Current state |
 | --- | --- |
 | End-to-end pipeline | All three event categories verified through Tetragon, Vector, Parquet, DuckDB, and the dashboard on Docker Desktop. |
-| Collection coverage | File/network policies target `/nodejs/bin/node`; file paths must start with `/tmp/runtime-visibility-sensitive-`. File checks and TCP attempts do not prove completed reads or successful connections. |
+| Collection coverage | File/network policies target Node.js and the dedicated agent Python executable plus descendants; files are restricted to the disposable probe/workspace prefixes. File checks and TCP attempts do not prove completed reads or successful connections. |
 | Workload discovery | Native Docker inventory/events discover containers automatically. The UI groups native Compose services across replacements/replicas; unmatched evidence is retained. [Identity and limits](docs/process-noise.md). |
 | Operational work | Imports and retention are manual. Bounded rotation, outage/load, process-crash, and disk-full checks passed; automatic retention scheduling, hard quotas, and production-capacity guarantees remain outside acceptance. [Evidence and limits](docs/datastore-ingestion.md#live-storage-acceptance--2026-12-06). |
-| Agent integration | Agent-run/OTel correlation, detections, alerts, and an application API are future work. Collection is observation-only. |
+| Agent integration | Pydantic AI runs three tools and exports content-excluded OTLP spans to Vector. A deterministic test path is verified; real-model validation and joint span/runtime UI correlation remain pending. [Agent demo](docs/agent-demo.md). |
+
+**Instrumented agent:** [Run the Pydantic AI demo and verify OTLP/kernel coverage](docs/agent-demo.md).
 
 **Try the lab:** [Docker Desktop setup](docs/docker-desktop.md) ·
 [Dashboard and SQL](docs/datastore-ui.md) ·
@@ -92,15 +95,14 @@ remains unknown. On native Linux omit `compose.desktop.yaml`.
 See [discovery permissions, health, history, and gaps](docs/process-noise.md).
 
 
-The bundled file/network policies are Juice Shop examples, matching
-`/nodejs/bin/node` and, for files, the disposable probe prefix. To configure
-another executable, copy `collector/tetragon/policies` to a local directory,
-edit `matchBinaries` and the file prefix in the copies, and set
-`TETRAGON_POLICY_DIR` to that directory when running Compose. Recreate Tetragon
-and verify policies and events using [the policy guide](docs/security-events.md).
-Executable filters apply host-wide, not just to the selected container; file
-and network events are not filtered by the process selection. A matching
-executable and a loaded policy do not by themselves prove complete coverage.
+The bundled policies cover Juice Shop's Node executable and the dedicated
+agent Python executable plus descendants. File paths use disposable probe and
+agent workspace prefixes. For another runtime, copy the policies to a local
+directory, edit the binary/path selectors, and set `TETRAGON_POLICY_DIR` when
+running Compose. Recreate Tetragon and verify actual events using
+[the policy guide](docs/security-events.md). These filters apply host-wide;
+Docker discovery does not constrain collection. A matching executable and loaded
+policy alone do not establish complete coverage.
 
 The earlier OOM exercise is preserved in [archive/oom](archive/oom/debugging-workflow.md).
 

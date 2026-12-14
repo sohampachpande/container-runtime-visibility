@@ -446,8 +446,10 @@ After reviewing the preview, explicit apply permanently removes expired files:
 python3 scripts/retain_staging.py --desktop --apply
 ```
 
-Only regular `events-YYYY-MM-DD.jsonl` files directly inside Vector's staging
-directory qualify. Expiry uses filesystem modification time, not the date in the
+Only regular `events-YYYY-MM-DD.jsonl` files directly inside Vector's runtime
+staging and separate `agent-traces` directories qualify. The helper reports each
+stream separately and skips the trace directory when absent. Run maintenance
+between agent runs; OTLP clients have bounded retries rather than durable queues. Expiry uses filesystem modification time, not the date in the
 filename or event timestamps; late writes keep an old-named file recent. Files
 exactly seven days old are retained. Symlinks, directories, unrelated files, raw
 collector logs, and Vector checkpoints are untouched.

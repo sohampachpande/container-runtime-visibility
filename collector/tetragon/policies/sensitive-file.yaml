@@ -20,10 +20,13 @@ spec:
             - operator: In
               values:
                 - /nodejs/bin/node
+                - /opt/runtime-agent/python3.12
+              followChildren: true
           matchArgs:
             - index: 0
               operator: Prefix
               values:
                 - /tmp/runtime-visibility-sensitive-
+                - /tmp/runtime-visibility-agent/
           matchActions:
             - action: Post

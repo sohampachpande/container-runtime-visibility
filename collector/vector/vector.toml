@@ -5,6 +5,57 @@ type = "file"
 include = ["/var/log/tetragon/tetragon.log", "/var/log/tetragon/tetragon-*.log"]
 read_from = "beginning"
 
+# Keep OTLP batches separate from the Tetragon-only normalization/import path.
+[sources.agent_traces]
+type = "opentelemetry"
+grpc.address = "0.0.0.0:4317"
+http.address = "0.0.0.0:4318"
+decoding.codec = "otlp"
+decoding.signal_types = ["traces"]
+
+[transforms.normalize_agent_traces]
+type = "remap"
+inputs = ["agent_traces.traces"]
+drop_on_error = true
+reroute_dropped = true
+source = '''
+# OTLP IDs are bytes internally. JSON's lossy UTF-8 conversion would corrupt them.
+.resourceSpans = map_values(array!(.resourceSpans)) -> |resource| {
+  resource.scopeSpans = map_values(array!(resource.scopeSpans)) -> |scope| {
+    scope.spans = map_values(array!(scope.spans)) -> |span| {
+      span.traceId = encode_base16(string!(span.traceId))
+      span.spanId = encode_base16(string!(span.spanId))
+      if span.parentSpanId != null {
+        span.parentSpanId = encode_base16(string!(span.parentSpanId))
+      }
+      if span.links != null {
+        span.links = map_values(array!(span.links)) -> |link| {
+          link.traceId = encode_base16(string!(link.traceId))
+          link.spanId = encode_base16(string!(link.spanId))
+          link
+        }
+      }
+      span
+    }
+    scope
+  }
+  resource
+}
+'''
+
+[sinks.agent_trace_rejected]
+type = "console"
+inputs = ["normalize_agent_traces.dropped"]
+target = "stderr"
+encoding.codec = "json"
+
+[sinks.agent_trace_staging]
+type = "file"
+inputs = ["normalize_agent_traces"]
+path = "/var/lib/vector/agent-traces/events-%Y-%m-%d.jsonl"
+timezone = "UTC"
+encoding.codec = "json"
+
 [transforms.normalize]
 type = "remap"
 inputs = ["tetragon"]
@@ -387,3 +438,23 @@ extract_from = "workload_events"
 [[tests.outputs.conditions]]
 type = "vrl"
 source = 'assert!(includes(["file", "network"], .category))'
+
+
+[[tests]]
+name = "OTLP binary IDs are hex encoded before JSON staging"
+[[tests.inputs]]
+insert_at = "normalize_agent_traces"
+type = "log"
+log_fields.resourceSpans = [{scopeSpans = [{spans = [{traceId = "0123456789abcdef", spanId = "12345678", parentSpanId = "abcdefgh", links = [{traceId = "0123456789abcdef", spanId = "12345678"}]}]}]}]
+[[tests.outputs]]
+extract_from = "normalize_agent_traces"
+[[tests.outputs.conditions]]
+type = "vrl"
+source = '''
+span = .resourceSpans[0].scopeSpans[0].spans[0]
+assert_eq!(span.traceId, "30313233343536373839616263646566")
+assert_eq!(span.spanId, "3132333435363738")
+assert_eq!(span.parentSpanId, "6162636465666768")
+assert_eq!(span.links[0].traceId, span.traceId)
+assert_eq!(span.links[0].spanId, span.spanId)
+'''

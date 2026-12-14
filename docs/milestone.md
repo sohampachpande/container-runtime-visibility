@@ -18,7 +18,8 @@ by default.
 Milestones 1–4 retain their historical evidence below. Milestone 5 is complete
 for the bounded local-lab scope and manual TTL agreed below; milestones 6–10
 are tracked below: M6 Docker discovery is implemented; Kubernetes validation
-was deferred by the user on 2026-12-13. M7–10 remain planned. Complete one agreed
+was deferred by the user on 2026-12-13. M7 is in progress with the container
+investigation UI implemented; M8–10 remain planned. Complete one agreed
 step at a time. Docker Desktop remains the primary environment;
 Docker-native discovery comes first, followed by local Kubernetes discovery
 validation; production Kubernetes packaging and shared database serving are deferred.
@@ -453,14 +454,25 @@ Resource samples and repeatable commands are in
 File/network executable scope remains unchanged. Kubernetes validation, agent
 runtime-specific coverage, and broader deployment hardening remain deferred.
 
-## Milestone 7: Minimal Langfuse and eBPF investigation demo
+## Milestone 7: Instrumented agent and eBPF investigation demo
 
-Combine Langfuse traces from a sandboxed agent application with runtime evidence
-in one investigation view before designing cross-source detections. Begin with
-one agent run at a time, one tool subprocess, a fake-file check, and a local TCP
-attempt. Juice Shop remains available as the existing pipeline acceptance workload.
-Inspect actual Langfuse export schemas and access options before choosing the
-integration path; a generic multi-provider framework is not required.
+**Current status — app, OTLP transport, descendant coverage, span storage, and
+container investigation UI implemented, 2026-12-13. Exact run-to-process
+correlation and real-model acceptance remain open.**
+
+The user selected Pydantic AI with native OpenTelemetry instrumentation and
+explicitly dropped TLS probing. The demo reads a fixture, fetches local docs, and
+runs a fixed analysis subprocess. It pushes spans to Vector over OTLP/HTTP;
+trace batches use a separate JSONL path. Langfuse is an optional future backend,
+not a prerequisite for this collection step. See [the agent demo](agent-demo.md).
+
+A deterministic TestModel run exercises the real tools without a model API call.
+The dedicated agent Python executable and descendants match the observation-only
+file/TCP policies. The UI imports both streams and provides a shared container
+selector with eBPF and OTel/APM tabs. The trace waterfall shows reported timing,
+tool calls, simulated model requests, and original spans. Container attribution
+is context, not exact span-to-kernel causality. Real model reasoning/provider
+traffic is not yet validated.
 
 **Success criteria**
 
@@ -478,6 +490,26 @@ integration path; a generic multi-provider framework is not required.
 5. Reproduce the single-run demo and verify associations against known actions.
    Document freshness and collection limits; concurrent-run accuracy is a
    Milestone 9 gate, not a claim of this minimal demo.
+
+**Collection-step acceptance — 2026-12-13**
+
+The packaged deterministic Pydantic AI run delivered seven spans to Vector over
+OTLP/HTTP with intact trace/span/parent IDs and all three tool spans. Updated
+Tetragon policies loaded and retained the agent → shell → ordinary Python chain,
+including file and TCP observations from both Python executables. Five lifecycle,
+ten file, and three TCP records matched their original raw objects. Unrelated
+Python and an out-of-prefix control were excluded from the kprobe policies while
+remaining visible in lifecycle collection. Agent instrumentation/content-exclusion
+and existing regression tests passed, as did 17 Vector tests. Both runtime and
+trace staging use the explicit manual seven-day TTL. See
+[reproduction and limits](agent-demo.md#recorded-acceptance--2026-12-13).
+
+The subsequent UI step adds duplicate-safe span import, container selection,
+and an OTel waterfall beside eBPF evidence. Regression tests cover container
+filtering, original preservation, retries, malformed batches, late/ambiguous
+identity, and offline span retention. Exact run-to-process correlation and
+real-model acceptance remain open. TLS probes are dropped; no inference costs
+were incurred.
 
 ## Milestone 8: Explainable security detections
 

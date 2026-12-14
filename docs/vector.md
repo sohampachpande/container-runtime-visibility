@@ -143,3 +143,19 @@ Staging has a [manual seven-day inactivity TTL](datastore-ingestion.md#seven-day
 Preview/apply pauses Vector and the UI and preserves checkpoints. Cleanup is
 not scheduled and does not enforce a disk quota; measure usage before relying
 on unattended capture.
+
+
+## Instrumented agent traces
+
+The optional Pydantic AI demo pushes OTLP/HTTP to Vector's internal
+`http://vector:4318/v1/traces` receiver. Its trace output has a separate transform
+and file sink in `/var/lib/vector/agent-traces/events-YYYY-MM-DD.jsonl`.
+Trace/span/parent/link IDs are hex-encoded before JSON serialization because
+Vector represents them as bytes internally. A regression test covers ID
+preservation; the pinned suite now contains 17 tests. The other OTLP signal
+outputs are intentionally unconsumed; the demo exports traces only.
+
+Runtime normalization, metrics, and Tetragon staging stay separate. Do not feed
+OTLP batches to the existing Tetragon-only DuckDB importer. The agent sink is
+normalized trace JSON, not original protobuf bytes. Span ingestion, UI correlation,
+and any backend forwarding remain follow-on work. See [agent setup and evidence](agent-demo.md).

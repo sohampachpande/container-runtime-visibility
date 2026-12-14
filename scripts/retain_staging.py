@@ -60,7 +60,8 @@ def maintain(compose, apply=False, image='python:3.12-slim'):
                 '--security-opt', 'no-new-privileges:true',
                 '--mount', f'type=volume,source={volume},target=/vector',
                 '--mount', f'type=bind,source={Path(__file__).resolve()},target=/maintenance.py,readonly',
-                '--entrypoint', 'python', image, '/maintenance.py', '--offline', '/vector/staging']
+                '--entrypoint', 'python', image, '/maintenance.py', '--offline', '/vector/staging',
+                '--agent-traces', '/vector/agent-traces']
         if apply:
             args.append('--apply')
         print(docker(*args), end='')
@@ -77,10 +78,15 @@ def main():
     parser.add_argument('--image', default='python:3.12-slim', help='Locally available Python helper image')
     parser.add_argument('--apply', action='store_true', help='Delete expired staging files; default is preview')
     parser.add_argument('--offline', type=Path, help=argparse.SUPPRESS)
+    parser.add_argument('--agent-traces', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
         if args.offline:
-            print(json.dumps(expire(args.offline, time.time(), args.apply), indent=2))
+            now = time.time()
+            report = {'runtime': expire(args.offline, now, args.apply)}
+            if args.agent_traces and args.agent_traces.exists():
+                report['agent_traces'] = expire(args.agent_traces, now, args.apply)
+            print(json.dumps(report, indent=2))
             return
         compose = ['compose']
         project = args.project or ('runtime-visibility-desktop' if args.desktop else None)

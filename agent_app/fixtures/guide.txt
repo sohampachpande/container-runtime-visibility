@@ -1,0 +1,3 @@
+Example service guide
+Retries can indicate transient errors. Count incident-note lines and words.
+Use the local analysis tool to write report.json in the disposable workspace.
