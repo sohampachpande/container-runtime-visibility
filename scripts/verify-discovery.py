@@ -102,7 +102,7 @@ try:
     def store_check(code):
         return docker('run','--rm','--volumes-from',services['datastore-ui'],
                       '--entrypoint','python',image,'-c',code)
-    stale=store_check("from datastore_ui.store import Store; s=Store('/source/staging','/data'); print(s.sync_discovery('/metadata/docker.json')['healthy'])")
+    stale=store_check("from src.datastore_ui.store import Store; s=Store('/source/staging','/data'); print(s.sync_discovery('/metadata/docker.json')['healthy'])")
     assert stale.strip()=='False',stale
     docker('start',services['discovery'])
     wait_for(lambda: metadata()['inventory_at']>inventory_at and metadata()['watch_connected'])
@@ -111,7 +111,7 @@ try:
     docker('exec','-i',services['juice-shop'],'/nodejs/bin/node',input=pathlib.Path('scripts/probe-security-events.js').read_text())
     time.sleep(3)
     code="""import json
-from datastore_ui.store import Store
+from src.datastore_ui.store import Store
 s=Store('/source/staging','/data')
 health=s.sync_discovery('/metadata/docker.json'); assert health['healthy'],health
 s.import_latest()

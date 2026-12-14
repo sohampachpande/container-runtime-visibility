@@ -2,7 +2,7 @@ services:
   discovery:
     build:
       context: .
-      dockerfile: discovery/Dockerfile
+      dockerfile: src/discovery/Dockerfile
     mem_limit: 128m
     cap_drop:
       - ALL
@@ -39,13 +39,13 @@ services:
         bind:
           create_host_path: false
       - type: bind
-        source: ./collector/tetragon/tetragon.conf.d
+        source: ./config/tetragon/tetragon.conf.d
         target: /etc/tetragon/tetragon.conf.d
         read_only: true
         bind:
           create_host_path: false
       - type: bind
-        source: ${TETRAGON_POLICY_DIR:-./collector/tetragon/policies}
+        source: ${TETRAGON_POLICY_DIR:-./config/tetragon/policies}
         target: /etc/tetragon/policies
         read_only: true
         bind:
@@ -75,7 +75,7 @@ services:
       - discovery
     volumes:
       - type: bind
-        source: ./collector/vector/vector.toml
+        source: ./config/vector/vector.toml
         target: /etc/vector/vector.toml
         read_only: true
         bind:
@@ -102,7 +102,7 @@ services:
       MONITORED_COMPOSE_SERVICE: ${MONITORED_COMPOSE_SERVICE:-juice-shop}
     build:
       context: .
-      dockerfile: datastore_ui/Dockerfile
+      dockerfile: src/datastore_ui/Dockerfile
     mem_limit: 512m
     cap_drop:
       - ALL

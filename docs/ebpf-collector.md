@@ -44,7 +44,7 @@ The same pipeline now carries:
 3. Additional security events after the first two sources are validated.
 
 OOM collection is outside Milestone 5; the original debugging exercise remains.
-See [the action plan](../plans/milestone-5-datastore-plan.md).
+See [Milestone 5](milestone.md#milestone-5-security-event-coverage-and-searchable-storage) for its recorded status.
 
 Inspect collector startup output and run fresh policy probes to establish
 coverage on each target kernel. There is no automatic capability-reporting layer.

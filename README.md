@@ -112,3 +112,12 @@ Copyright 2026 Soham Pachpande. All rights reserved.
 
 No license is granted for reuse of this project's original code or documentation.
 Third-party components retain their respective licenses.
+
+## Repository layout
+
+- `src/datastore_ui/`, `src/discovery/`, and `src/ingestion/` contain the dashboard,
+  Docker discovery, and storage code.
+- `config/tetragon/` and `config/vector/` contain collector configuration.
+- `demo/agent_app/` contains the instrumented example workload and fixtures.
+- `scripts/` contains operational commands and verification helpers; `tests/`
+  and `docs/` contain tests and project documentation.

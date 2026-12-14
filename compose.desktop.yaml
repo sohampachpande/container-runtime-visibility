@@ -4,13 +4,13 @@ services:
     command: ["--btf", "/sys/kernel/btf/vmlinux"]
     volumes: !override
       - type: bind
-        source: ./collector/tetragon/tetragon.conf.d
+        source: ./config/tetragon/tetragon.conf.d
         target: /etc/tetragon/tetragon.conf.d
         read_only: true
         bind:
           create_host_path: false
       - type: bind
-        source: ${TETRAGON_POLICY_DIR:-./collector/tetragon/policies}
+        source: ${TETRAGON_POLICY_DIR:-./config/tetragon/policies}
         target: /etc/tetragon/policies
         read_only: true
         bind:
@@ -20,7 +20,7 @@ services:
   vector:
     volumes: !override
       - type: bind
-        source: ./collector/vector/vector.toml
+        source: ./config/vector/vector.toml
         target: /etc/vector/vector.toml
         read_only: true
         bind:

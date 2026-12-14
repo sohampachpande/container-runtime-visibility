@@ -11,7 +11,7 @@ from unittest.mock import patch
 from test_datastore_ui import event
 
 
-@unittest.skipUnless(importlib.util.find_spec('streamlit'), 'Install datastore_ui/requirements.txt for UI checks')
+@unittest.skipUnless(importlib.util.find_spec('streamlit'), 'Install src/datastore_ui/requirements.txt for UI checks')
 class DashboardTests(unittest.TestCase):
     def setUp(self):
         import streamlit
@@ -23,7 +23,7 @@ class DashboardTests(unittest.TestCase):
 
     def test_native_service_scope_and_missing_discovery_warning(self):
         from streamlit.testing.v1 import AppTest
-        from discovery.docker_discovery import Inventory
+        from src.discovery.docker_discovery import Inventory
         import time
 
         with tempfile.TemporaryDirectory() as directory:
@@ -41,7 +41,7 @@ class DashboardTests(unittest.TestCase):
             with patch.dict(os.environ, {'STAGING_DIR': str(source), 'DATASTORE_DIR': str(root / 'data'),
                                          'DISCOVERY_FILE': str(metadata), 'MONITORED_COMPOSE_PROJECT': 'native',
                                          'MONITORED_COMPOSE_SERVICE': 'agent'}):
-                app = AppTest.from_file('datastore_ui/app.py', default_timeout=15).run()
+                app = AppTest.from_file('src/datastore_ui/app.py', default_timeout=15).run()
                 next(button for button in app.button if button.label == 'Import latest').click().run()
                 self.assertEqual(len(app.exception), 0)
                 self.assertEqual(app.metric[0].value, '1')
@@ -89,7 +89,7 @@ class DashboardTests(unittest.TestCase):
             with patch.dict(os.environ, {'STAGING_DIR': str(source), 'TRACE_DIR': str(traces),
                     'DATASTORE_DIR': str(root / 'data'), 'DISCOVERY_FILE': str(meta.path),
                     'MONITORED_COMPOSE_PROJECT': 'demo', 'MONITORED_COMPOSE_SERVICE': 'agent'}):
-                app = AppTest.from_file('datastore_ui/app.py', default_timeout=15).run()
+                app = AppTest.from_file('src/datastore_ui/app.py', default_timeout=15).run()
                 next(button for button in app.button if button.label == 'Import latest').click().run()
                 self.assertEqual(len(app.exception), 0)
                 metrics = {metric.label: metric.value for metric in app.metric}
@@ -130,7 +130,7 @@ class DashboardTests(unittest.TestCase):
             source.mkdir()
             with patch.dict(os.environ, {'STAGING_DIR': str(source), 'DATASTORE_DIR': str(root / 'data'),
                                          'MONITORED_CONTAINER_ID': 'a' * 64}):
-                app = AppTest.from_file('datastore_ui/app.py', default_timeout=15).run()
+                app = AppTest.from_file('src/datastore_ui/app.py', default_timeout=15).run()
                 self.assertEqual(len(app.exception), 0)
                 self.assertTrue(any('No imported events' in message.value for message in app.info))
                 records = [event(1), event(2, 'file'), event(3, 'network')]

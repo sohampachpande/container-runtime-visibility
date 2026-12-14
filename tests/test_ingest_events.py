@@ -9,7 +9,7 @@ import unittest
 
 import duckdb
 
-from scripts.ingest_events import VALIDATION_BATCH_ROWS, ingest_batch
+from src.ingestion.ingest_events import VALIDATION_BATCH_ROWS, ingest_batch
 
 
 def execution(pid=123):

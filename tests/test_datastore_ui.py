@@ -7,7 +7,7 @@ import unittest
 
 import duckdb
 
-from datastore_ui.store import Store, snapshot
+from src.datastore_ui.store import Store, snapshot
 
 
 def event(number, category='process'):

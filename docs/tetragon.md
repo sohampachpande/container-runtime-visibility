@@ -24,7 +24,7 @@ The collector targets a Linux kernel: either the GCP VM or Docker Desktop's
 Linux VM using [the Desktop override](docker-desktop.md). It does not trace
 the macOS kernel.
 
-Repository drop-ins under `collector/tetragon/tetragon.conf.d/` are mounted
+Repository drop-ins under `config/tetragon/tetragon.conf.d/` are mounted
 read-only into `/etc/tetragon/tetragon.conf.d/`. They configure JSON export,
 permissions, rotation, Kubernetes lookup, and local API endpoints. The image
 provides its own daemon, CLI, and BPF programs; it does not use the native
@@ -101,7 +101,7 @@ perform enforcement, but this project remains observation-only. Despite their
 Kubernetes-style YAML, policies can be loaded on the standalone VM through
 `tetra` or startup policy files. The earlier verified deployment used no custom
 policies. The startup file/network policies under
-`collector/tetragon/policies/` passed loading and controlled live-event checks
+`config/tetragon/policies/` passed loading and controlled live-event checks
 on Docker Desktop on 2026-10-27. These checks cover the configured Node.js
 executable and probe-path scope. See [the raw-event guide](security-events.md),
 [tracing policies](https://tetragon.io/docs/concepts/tracing-policy/)

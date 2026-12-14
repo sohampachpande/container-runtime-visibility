@@ -84,7 +84,7 @@ Deploy Tetragon as the host-level collector described in [the eBPF collector des
 **Implementation status — partially verified on 2026-10-25**
 
 The [Tetragon guide](tetragon.md) and
-[`collector/tetragon/tetragon.conf.d/`](../collector/tetragon/tetragon.conf.d/)
+[`config/tetragon/tetragon.conf.d/`](../config/tetragon/tetragon.conf.d/)
 provide pinned package installation, local JSON export with log rotation, and
 a live host-process probe.
 
@@ -165,7 +165,7 @@ Route Tetragon events through Vector and derive low-cardinality event-rate metri
 
 **Implementation status — initial pipeline verified on 2026-10-25**
 
-[`collector/vector/`](../collector/vector/) contains the file source,
+[`config/vector/`](../config/vector/) contains the file source,
 execution/exit normalization, bounded console output, an event counter, and
 inline transform tests. [The Vector guide](vector.md) describes deployment and
 live acceptance checks.
@@ -255,7 +255,7 @@ whole-host power-loss durability.
 Collect process execution, sensitive-file access, and network connections through
 one shared Vector pipeline, then retain the events in a queryable datastore.
 OOM collection is removed from this milestone; the original OOM exercise remains
-available separately. See [the implementation plan](../plans/milestone-5-datastore-plan.md).
+available separately.
 The [datastore decision](datastore.md) selects local JSONL staging, Parquet batch
 conversion, and ingestion into native DuckDB tables. ClickHouse is the preferred
 next step if continuous ingestion or shared query serving is needed.

@@ -1,11 +1,11 @@
 FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app PYTHONHOME=/usr/local
-COPY agent_app/requirements.txt ./requirements.txt
+COPY demo/agent_app/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt \
     && mkdir -p /opt/runtime-agent \
     && cp /usr/local/bin/python3.12 /opt/runtime-agent/python3.12
-COPY agent_app ./agent_app
+COPY demo/agent_app ./agent_app
 RUN mkdir -p /tmp/runtime-visibility-agent \
     && cp agent_app/fixtures/incident.txt /tmp/runtime-visibility-agent/incident.txt \
     && chown -R 10001:10001 /tmp/runtime-visibility-agent
