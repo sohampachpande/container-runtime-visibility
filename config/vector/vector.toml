@@ -20,7 +20,16 @@ drop_on_error = true
 reroute_dropped = true
 source = '''
 # OTLP IDs are bytes internally. JSON's lossy UTF-8 conversion would corrupt them.
+.correlation_schema_version = 1
 .resourceSpans = map_values(array!(.resourceSpans)) -> |resource| {
+  attrs = array(resource.resource.attributes) ?? []
+  ids = filter(attrs) -> |_index, attr| { attr.key == "container.id" }
+  instances = filter(attrs) -> |_index, attr| { attr.key == "service.instance.id" }
+  identity = string(ids[0].value.stringValue) ?? ""
+  if identity == "" {
+    identity = string(instances[0].value.stringValue) ?? ""
+  }
+  resource.container_identity = if match(identity, r'^[0-9a-fA-F]{12,64}$') { downcase(identity) } else { null }
   resource.scopeSpans = map_values(array!(resource.scopeSpans)) -> |scope| {
     scope.spans = map_values(array!(scope.spans)) -> |span| {
       span.traceId = encode_base16(string!(span.traceId))
@@ -34,6 +43,17 @@ source = '''
           link.spanId = encode_base16(string!(link.spanId))
           link
         }
+      }
+      attrs = array(span.attributes) ?? []
+      runs = filter(attrs) -> |_index, attr| { attr.key == "demo.run_id" }
+      tools = filter(attrs) -> |_index, attr| { attr.key == "gen_ai.tool.name" }
+      start = if span.startTimeUnixNano != null { to_int(span.startTimeUnixNano) ?? null } else { null }
+      end = if span.endTimeUnixNano != null { to_int(span.endTimeUnixNano) ?? null } else { null }
+      span.correlation = {
+        "start_ns": start,
+        "end_ns": end,
+        "run_id": string(runs[0].value.stringValue) ?? null,
+        "tool_name": string(tools[0].value.stringValue) ?? null
       }
       span
     }
@@ -445,7 +465,7 @@ name = "OTLP binary IDs are hex encoded before JSON staging"
 [[tests.inputs]]
 insert_at = "normalize_agent_traces"
 type = "log"
-log_fields.resourceSpans = [{scopeSpans = [{spans = [{traceId = "0123456789abcdef", spanId = "12345678", parentSpanId = "abcdefgh", links = [{traceId = "0123456789abcdef", spanId = "12345678"}]}]}]}]
+log_fields.resourceSpans = [{resource = {attributes = [{key = "service.instance.id", value = {stringValue = "ABCDEF123456"}}]}, scopeSpans = [{spans = [{traceId = "0123456789abcdef", spanId = "12345678", parentSpanId = "abcdefgh", startTimeUnixNano = "1793188800000000123", endTimeUnixNano = 1793188800000000456, attributes = [{key = "demo.run_id", value = {stringValue = "run-a"}}, {key = "gen_ai.tool.name", value = {stringValue = "read_document"}}], links = [{traceId = "0123456789abcdef", spanId = "12345678"}]}]}]}]
 [[tests.outputs]]
 extract_from = "normalize_agent_traces"
 [[tests.outputs.conditions]]
@@ -457,4 +477,7 @@ assert_eq!(span.spanId, "3132333435363738")
 assert_eq!(span.parentSpanId, "6162636465666768")
 assert_eq!(span.links[0].traceId, span.traceId)
 assert_eq!(span.links[0].spanId, span.spanId)
+assert_eq!(.correlation_schema_version, 1)
+assert_eq!(.resourceSpans[0].container_identity, "abcdef123456")
+assert_eq!(span.correlation, {"start_ns": 1793188800000000123, "end_ns": 1793188800000000456, "run_id": "run-a", "tool_name": "read_document"})
 '''

@@ -51,6 +51,13 @@ lossy UTF-8 replacement. Trace files are normalized JSON, not original protobuf
 wire bytes. Do not send these files through the Tetragon-only importer. OTLP
 batches can be retried; the dashboard deduplicates on trace/span IDs.
 
+In **OTel / APM**, select a trace to see **Runtime events during this run**.
+The table uses the selected root span's time window and an unambiguous Docker
+container match. Its offsets share the waterfall's origin. Select a row to see
+the original evidence. A candidate can overlap one tool, multiple tools, or
+another observed run. Startup and exporter activity outside the root window
+remain in the eBPF tab. Import again to include late arrivals.
+
 ## Run on Docker Desktop
 
 From the repository root, build the app:
