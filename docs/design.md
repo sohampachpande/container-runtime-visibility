@@ -7,9 +7,9 @@ evidence and security investigation. The current lab observes process
 execution/exit, selected file-permission checks, and outbound TCP attempts.
 
 This project owns the event schema, Vector pipeline, local storage, and
-investigation UI. Docker discovery is implemented; Kubernetes discovery,
-agent-trace correlation, and detections are planned in [the milestone roadmap](milestone.md), which owns future scope and
-acceptance criteria.
+investigation UI. Docker discovery and basic agent trace correlation are
+implemented. See the [correlation design](ebpf-trace-correlation.md) and the
+[milestone roadmap](milestone.md) for future scope and acceptance criteria.
 
 Run one collector per Linux node, separate from workloads. Docker Compose is
 the current deployment; production Kubernetes packaging is deferred.
@@ -48,7 +48,7 @@ The current envelope retains:
 Missing metadata stays null. Verified probes do not export raw cgroup identity;
 a Docker ID prefix is not a cgroup ID. See [the schema and routing](vector.md).
 Runtime events are logs; Vector derives counters with bounded labels.
-Application traces remain a separate signal for future correlation.
+Application traces are staged separately and correlated with runtime events in DuckDB.
 
 ## Event pipeline
 
@@ -111,10 +111,11 @@ themselves.
 
 The Pydantic AI demo exports run/model/tool spans over OTLP/HTTP to a separate
 Vector trace path. A deterministic three-tool run and descendant kernel coverage
-are verified; real-model validation, span import, and combined UI remain pending.
-See [the demo](agent-demo.md). A verified
-workload/process identity bridge is required; workload/time proximity alone is
-a candidate association, not proof of causation. Correlation is not implemented.
+are verified. The dashboard imports both streams and uses container identity,
+executable, and observed process lifetimes to infer a run's root execution.
+It follows recorded parent execution IDs for ancestry. See the
+[correlation design](ebpf-trace-correlation.md) and [demo](agent-demo.md).
+Real-model validation remains pending.
 
 Do not collect raw prompts, tool arguments, or file contents by default. They can contain sensitive data and are not required for the first behavior baselines.
 

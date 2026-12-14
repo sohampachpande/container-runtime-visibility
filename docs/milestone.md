@@ -512,7 +512,8 @@ to staged OTLP batches, with legacy batch support in the importer.
 DuckDB can infer a unique root from the resolved container, reported executable,
 and observed lifecycle at run start. It follows recorded parent execution IDs
 to mark descendants and falls back to container/time evidence when the root
-or ancestry is unresolved. Namespace PID matching is deferred.
+or ancestry is unresolved. Namespace PID matching is deferred. See the
+[correlation design](ebpf-trace-correlation.md) for the query and validation.
 Regression tests cover container
 filtering, original preservation, retries, malformed batches, late/ambiguous
 identity, and offline span retention. Exact run-to-process correlation and

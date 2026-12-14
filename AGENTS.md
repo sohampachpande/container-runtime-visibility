@@ -12,6 +12,10 @@
 - Lead updates with the next action or result. Number multi-step work and
   distinguish verified results from plans and assumptions.
 - Keep changes minimal and directly related to the request. Match existing style.
+- Consult the user before choosing a design that adds a runtime dependency
+  between components. Explain which component needs the dependency, why it
+  needs it, and what alternatives can work from collected telemetry or published
+  metadata.
 - Define a concrete success criterion and run appropriate checks. Report what
   passed and what remains unverified; prerequisites alone do not complete a milestone.
 - Confirm destructive actions. Do not commit, push, change cloud resource size,
@@ -34,13 +38,20 @@ checks, and outbound TCP connection attempts. It does not enforce policy.
 The pipeline is Tetragon JSON events → Vector normalization, routing and
 low-cardinality metrics → JSONL staging → Parquet → native DuckDB tables →
 the optional Streamlit investigation UI. Agent OTLP traces use a separate Vector
-source and JSONL directory; span import/correlation/UI integration remain pending.
+source and JSONL directory. DuckDB imports both streams and correlates them from
+stored evidence. See [the correlation design](docs/ebpf-trace-correlation.md).
 Retain process and workload context;
 do not use PIDs or raw file paths as metric labels. Validate actual Tetragon
 output before promising fields or coverage.
 
 - Run one host-level Tetragon collector per Linux node, separate from workloads.
   Do not replace it with a custom general-purpose eBPF collector.
+- Plan for the datastore and UI to run on separate infrastructure from the
+  observed workloads, collectors, and each other. Prefer durable telemetry and
+  published metadata across deployment boundaries. Avoid requiring direct
+  access to an observed host, Docker socket, or Kubernetes API from the
+  datastore or UI. Keep platform-specific access at the collection or discovery
+  layer.
 - Docker workload discovery uses native inventory/events and a read-only metadata
   snapshot in the UI; no per-container selection refresh is required. Container
   lifecycle evidence is retained independently of metadata. File and network
@@ -50,9 +61,9 @@ output before promising fields or coverage.
   File paths are limited to the sensitive probe prefix and disposable agent
   workspace. These are host-wide executable filters, not container isolation.
   New runtimes/images require actual executable-path and descendant validation.
-- Docker-native discovery is implemented. Kubernetes discovery/validation is
-  user-deferred; enforcement is out of scope. Anomaly detection and agent/OTel
-  correlation remain future work. ClickHouse is a possible future server if
+- Docker-native discovery and basic agent/OTel correlation are implemented.
+  Kubernetes discovery/validation is user-deferred; enforcement is out of scope.
+  Anomaly detection remains future work. ClickHouse is a possible future server if
   measured needs justify it.
 - OOM collection is outside the current pipeline. Preserve the standalone
   exercise in `archive/oom/`.
