@@ -58,6 +58,14 @@ the original evidence. A candidate can overlap one tool, multiple tools, or
 another observed run. Startup and exporter activity outside the root window
 remain in the eBPF tab. Import again to include late arrivals.
 
+DuckDB infers the root execution when exactly one captured execution in that
+container matches the root span's executable and could still be active at run
+start. An observed exit or a later execution on the same host PID before run
+start excludes that candidate. DuckDB follows Tetragon's `parent.exec_id` links
+to label observed descendants. Missing or ambiguous evidence leaves events as
+container/time candidates. Tool associations still use timing. The inference
+uses imported telemetry and the existing container lookup.
+
 ## Run on Docker Desktop
 
 From the repository root, build the app:
