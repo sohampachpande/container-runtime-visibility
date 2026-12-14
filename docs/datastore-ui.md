@@ -13,8 +13,8 @@ Vector container
                  all stored on the UI's own datastore-data volume
 ```
 
-Vector owns its staging files and checkpoints. The UI reads only the staging
-subdirectory; its mount of the existing volume is read-only. It has no Docker
+Vector owns its staging files and checkpoints. The UI reads runtime staging and agent-traces
+subdirectories; its mount of the existing volume is read-only. It has no Docker
 socket, host PID namespace, or Tetragon privileges. The UI is the only process
 that owns this native database. A shared process lock serializes imports and
 queries, including requests from multiple browser sessions. Do not run another
@@ -55,14 +55,26 @@ Process arguments, file paths, and original events can contain sensitive data.
 
 ## Explore and query
 
-- **Import latest** adds new records, preserving the existing importer’s
-  event-ID deduplication. Repeated inputs do not duplicate native table rows.
-- **Explore** defaults to the selected workload and filters by time window, security
-  category, and workload. Time windows are relative to the latest imported
-  event for the selected workload, so old captures stay
-  useful. Selection uses native Compose project/service metadata across replicas
-  and replacements. All workloads and Unattributed expose other or unmatched
-  evidence; discovery health refreshes every 10 seconds. All displayed times are UTC. A Docker prefix is not a full ID or cgroup.
+- **Import latest** adds runtime records and OTLP spans, deduplicating by
+  event ID or trace/span IDs respectively. Repeated inputs do not duplicate native table rows.
+- **Container** selects one discovered Docker instance, including retained stopped
+  instances. When `MONITORED_COMPOSE_PROJECT` is set (Compose defaults it to
+  the UI stack’s project name), the list and both Explore tabs include only
+  containers attributed to that project. **All containers in this project**
+  keeps that boundary. Unknown identities are omitted because their project
+  cannot be established. Without a project setting, **All containers** and
+  **Unattributed evidence** expose broader or unmatched evidence. Discovery
+  still inventories the daemon; this is a UI filter, not an access-control
+  boundary. SQL and the stored-record count remain datastore-wide. Explore has separate **eBPF events** and **OTel / APM** tabs.
+  Both share container/time filters; the category filter affects only eBPF events.
+  Time windows are relative to the latest imported event or span for that
+  container, so old captures stay useful. Discovery health refreshes every
+  10 seconds; choose Import latest to refresh evidence. Times are UTC.
+- **OTel / APM** lists up to 100 traces and 200 spans per selected trace, with
+  duration, tool/model request counts, errors, waterfall, and original JSON.
+  Simulated model requests are labeled. Span attribution requires an unambiguous
+  Docker identity; container co-location does not prove span-to-kernel causality.
+  See [the agent demo](agent-demo.md#container-investigation-dashboard).
 - Category counts, an event timeline, and top TCP destinations summarize the
   selection. The timeline shows at most 500 time/category groups; the table
   shows the latest 200 matching file/network/other events. The process table
@@ -110,6 +122,8 @@ the source files must retain Vector's append-only behavior.
 
 The existing importer then validates this completed snapshot, atomically
 publishes Parquet, and transactionally inserts records with a batch ledger.
+OTLP spans are inserted directly into native tables with their original JSON,
+using a separate snapshot ledger; they do not pass through runtime Parquet.
 Malformed complete rows fail instead of being silently skipped. Imports are
 transactional per file, not across every file in one button click; earlier
 completed batches remain if a later file fails. Retry is duplicate-safe.

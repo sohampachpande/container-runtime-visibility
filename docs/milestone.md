@@ -18,7 +18,8 @@ by default.
 Milestones 1–4 retain their historical evidence below. Milestone 5 is complete
 for the bounded local-lab scope and manual TTL agreed below; milestones 6–10
 are tracked below: M6 Docker discovery is implemented; Kubernetes validation
-was deferred by the user on 2026-12-13. M7–10 remain planned. Complete one agreed
+was deferred by the user on 2026-12-13. M7 is in progress with the container
+investigation UI implemented; M8–10 remain planned. Complete one agreed
 step at a time. Docker Desktop remains the primary environment;
 Docker-native discovery comes first, followed by local Kubernetes discovery
 validation; production Kubernetes packaging and shared database serving are deferred.
@@ -455,8 +456,9 @@ runtime-specific coverage, and broader deployment hardening remain deferred.
 
 ## Milestone 7: Instrumented agent and eBPF investigation demo
 
-**Current status — app, OTLP transport, and descendant coverage implemented;
-span storage/correlation UI still pending, 2026-12-13.**
+**Current status — app, OTLP transport, descendant coverage, span storage, and
+container investigation UI implemented, 2026-12-13. Exact run-to-process
+correlation and real-model acceptance remain open.**
 
 The user selected Pydantic AI with native OpenTelemetry instrumentation and
 explicitly dropped TLS probing. The demo reads a fixture, fetches local docs, and
@@ -466,9 +468,11 @@ not a prerequisite for this collection step. See [the agent demo](agent-demo.md)
 
 A deterministic TestModel run exercises the real tools without a model API call.
 The dedicated agent Python executable and descendants match the observation-only
-file/TCP policies. The existing runtime importer/UI does not yet ingest spans or
-provide the combined investigation view; this collection step does not complete
-Milestone 7. Real model reasoning/provider traffic is not yet validated.
+file/TCP policies. The UI imports both streams and provides a shared container
+selector with eBPF and OTel/APM tabs. The trace waterfall shows reported timing,
+tool calls, simulated model requests, and original spans. Container attribution
+is context, not exact span-to-kernel causality. Real model reasoning/provider
+traffic is not yet validated.
 
 **Success criteria**
 
@@ -500,9 +504,12 @@ and existing regression tests passed, as did 17 Vector tests. Both runtime and
 trace staging use the explicit manual seven-day TTL. See
 [reproduction and limits](agent-demo.md#recorded-acceptance--2026-12-13).
 
-This completes the requested app/transport/policy step, not the full investigation
-milestone: span import, run-to-process correlation, combined UI, and real-model
-acceptance remain open. TLS probes are dropped; no inference costs were incurred.
+The subsequent UI step adds duplicate-safe span import, container selection,
+and an OTel waterfall beside eBPF evidence. Regression tests cover container
+filtering, original preservation, retries, malformed batches, late/ambiguous
+identity, and offline span retention. Exact run-to-process correlation and
+real-model acceptance remain open. TLS probes are dropped; no inference costs
+were incurred.
 
 ## Milestone 8: Explainable security detections
 

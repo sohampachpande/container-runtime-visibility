@@ -55,6 +55,72 @@ class DashboardTests(unittest.TestCase):
                 # Cached mapping remains available while discovery is absent.
                 self.assertEqual(app.metric[0].value, '1')
 
+    def test_container_selector_scopes_both_runtime_and_otel(self):
+        from streamlit.testing.v1 import AppTest
+        from test_traces import batch, discovery
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'staging'
+            source.mkdir()
+            traces = root / 'agent-traces'
+            traces.mkdir()
+            records = [event(1), event(2, 'file'), event(3), event(4)]
+            for record in records[2:]:
+                record['container']['id_prefix'] = 'b' * 31
+            (source / 'events.jsonl').write_text(''.join(json.dumps(record) + '\n' for record in records))
+            foreign = batch('b' * 12)
+            foreign['resourceSpans'][0]['scopeSpans'][0]['spans'] = [{
+                **foreign['resourceSpans'][0]['scopeSpans'][0]['spans'][1],
+                'spanId': 'c' * 16, 'name': 'foreign-container-span'}]
+            (traces / 'events.jsonl').write_text(''.join(json.dumps(value) + '\n' for value in
+                [batch(), batch('b' * 12, '2' * 32, 'fetch_documentation'), foreign]))
+            meta = discovery(root / 'docker.json')
+            # Another Compose project shares the daemon and has both evidence types.
+            outsider = event(5)
+            outsider['container']['id_prefix'] = 'c' * 31
+            with (source / 'events.jsonl').open('a') as output:
+                output.write(json.dumps(outsider) + '\n')
+            with (traces / 'events.jsonl').open('a') as output:
+                output.write(json.dumps(batch('c' * 12, '3' * 32)) + '\n')
+            meta.record('c' * 64, 'other-agent', {'com.docker.compose.project': 'other',
+                        'com.docker.compose.service': 'agent'}, 'running', 1)
+            meta.publish()
+            with patch.dict(os.environ, {'STAGING_DIR': str(source), 'TRACE_DIR': str(traces),
+                    'DATASTORE_DIR': str(root / 'data'), 'DISCOVERY_FILE': str(meta.path),
+                    'MONITORED_COMPOSE_PROJECT': 'demo', 'MONITORED_COMPOSE_SERVICE': 'agent'}):
+                app = AppTest.from_file('datastore_ui/app.py', default_timeout=15).run()
+                next(button for button in app.button if button.label == 'Import latest').click().run()
+                self.assertEqual(len(app.exception), 0)
+                metrics = {metric.label: metric.value for metric in app.metric}
+                self.assertEqual(metrics['Spans'], '2')
+                self.assertEqual(metrics['Process'], '1')
+                self.assertEqual(metrics['File'], '1')
+                span_table = next(table.value for table in app.dataframe if 'name' in table.value.columns)
+                self.assertNotIn('foreign-container-span', span_table['name'].tolist())
+                self.assertTrue(any('Deterministic demo' in info.value for info in app.info))
+                self.assertEqual(next(select for select in app.selectbox if select.label == 'Trace').value, '1' * 32)
+                next(select for select in app.selectbox if select.label == 'Container').set_value('b' * 64).run()
+                self.assertEqual(len(app.exception), 0)
+                metrics = {metric.label: metric.value for metric in app.metric}
+                self.assertEqual(metrics['Process'], '2')
+                self.assertEqual(metrics['File'], '0')
+                trace_selector = next(select for select in app.selectbox if select.label == 'Trace')
+                trace_selector.set_value('1' * 32).run()
+                self.assertEqual(next(metric.value for metric in app.metric if metric.label == 'Spans'), '1')
+                next(select for select in app.selectbox if select.label == 'Trace').set_value('2' * 32).run()
+                self.assertEqual(next(metric.value for metric in app.metric if metric.label == 'Spans'), '2')
+                next(button for button in app.button if button.label == 'Import latest').click().run()
+                self.assertTrue(any('0 runtime events and 0 spans' in message.value for message in app.success))
+                container = next(select for select in app.selectbox if select.label == 'Container')
+                self.assertEqual(len(container.options), 3)
+                self.assertFalse(any('other-agent' in option for option in container.options))
+                container.set_value('all').run()
+                metrics = {metric.label: metric.value for metric in app.metric}
+                self.assertEqual(metrics['Process'], '3')
+                self.assertEqual(metrics['File'], '1')
+                self.assertEqual(len(next(select for select in app.selectbox if select.label == 'Trace').options), 2)
+
     def test_empty_state_and_import_query_flow(self):
         from streamlit.testing.v1 import AppTest
 
@@ -75,9 +141,13 @@ class DashboardTests(unittest.TestCase):
                 next(button for button in app.button if button.label == 'Import latest').click().run()
                 self.assertEqual(len(app.exception), 0)
                 self.assertEqual([metric.value for metric in app.metric], ['1', '1', '1', '0'])
-                workload = next(select for select in app.selectbox if select.label == 'Workload')
-                self.assertEqual(workload.value, 'Selected workload')
-                workload.set_value('All workloads').run()
+                table = next(item.value for item in app.dataframe if 'permission_mask' in item.value.columns)
+                file_row = table[table['category'] == 'file'].iloc[0]
+                self.assertEqual(file_row['permission_mask'], 'Read')
+                self.assertEqual(file_row['permission_result'], 'Allowed')
+                workload = next(select for select in app.selectbox if select.label == 'Container')
+                self.assertEqual(workload.value, 'prefix:' + 'a' * 31)
+                workload.set_value('all').run()
                 self.assertEqual([metric.value for metric in app.metric], ['2', '1', '1', '0'])
                 app.radio[0].set_value('SQL').run()
                 app.text_area[0].set_value('SELECT category, count(*) AS records FROM security_events GROUP BY category ORDER BY category')

@@ -11,6 +11,7 @@ import threading
 import duckdb
 
 from scripts.ingest_events import EVENT_TABLE, ingest_batch
+from datastore_ui.traces import SPAN_TABLE, SPAN_VIEW, project_spans
 
 
 VIEW = '''CREATE OR REPLACE VIEW security_events AS
@@ -106,8 +107,9 @@ def snapshot(source, directory):
 class Store:
     """One cached owner per UI process; a lock also serializes browser sessions."""
 
-    def __init__(self, source, directory):
+    def __init__(self, source, directory, trace_source=None):
         self.source = Path(source)
+        self.trace_source = Path(trace_source) if trace_source else self.source.parent / 'agent-traces'
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self.database = self.directory / 'events.duckdb'
@@ -119,6 +121,10 @@ class Store:
                 container_id VARCHAR, name VARCHAR, project VARCHAR, service VARCHAR, workload_key VARCHAR)''')
             connection.execute(VIEW)
             connection.execute(LIFECYCLES)
+            connection.execute(f'CREATE TABLE IF NOT EXISTS spans ({SPAN_TABLE})')
+            connection.execute('''CREATE TABLE IF NOT EXISTS span_batches (
+                batch_id VARCHAR PRIMARY KEY, source_spans BIGINT, latest_end_ns BIGINT)''')
+            connection.execute(SPAN_VIEW)
 
     def sync_discovery(self, source):
         """Refresh query-time metadata; original events and snapshots never change."""
@@ -174,6 +180,46 @@ class Store:
                 completed = snapshot(source, self.directory / 'captures')
                 if completed is not None:
                     results.append(ingest_batch(completed, self.directory / 'parquet', self.database))
+        return results
+
+    def import_latest_traces(self):
+        results = []
+        with self.lock:
+            for source in sorted(self.trace_source.glob('*.jsonl')):
+                completed = snapshot(source, self.directory / 'trace-captures')
+                if completed is None:
+                    continue
+                batch_id = completed.stem
+                with duckdb.connect(str(self.database), config={'threads': 1, 'memory_limit': '128MB'}) as connection:
+                    if connection.execute('SELECT 1 FROM span_batches WHERE batch_id = ?', [batch_id]).fetchone():
+                        results.append({'source_spans': 0, 'inserted_spans': 0})
+                        continue
+                    connection.execute('BEGIN TRANSACTION')
+                    try:
+                        has_cutoff = connection.execute("SELECT count(*) FROM information_schema.tables WHERE table_name = 'retention_state'").fetchone()[0]
+                        cutoff = connection.execute('SELECT epoch_ns(max(cutoff)) FROM retention_state').fetchone()[0] if has_cutoff else None
+                        before = connection.execute('SELECT count(*) FROM spans').fetchone()[0]
+                        count, latest = 0, 0
+                        with completed.open() as capture:
+                            for number, line in enumerate(capture, 1):
+                                if not line.strip():
+                                    continue
+                                try:
+                                    rows = list(project_spans(json.loads(line)))
+                                except (ValueError, KeyError, TypeError) as error:
+                                    raise ValueError(f'{source.name}:{number}: invalid OTLP batch: {error}') from error
+                                count += len(rows)
+                                latest = max([latest, *(row[5] for row in rows)])
+                                retained = [row for row in rows if cutoff is None or row[5] >= cutoff]
+                                if retained:
+                                    connection.executemany('INSERT INTO spans VALUES (' + ','.join('?' for _ in retained[0]) + ') ON CONFLICT DO NOTHING', retained)
+                        inserted = connection.execute('SELECT count(*) FROM spans').fetchone()[0] - before
+                        connection.execute('INSERT INTO span_batches VALUES (?,?,?)', [batch_id, count, latest])
+                        connection.execute('COMMIT')
+                        results.append({'source_spans': count, 'inserted_spans': inserted})
+                    except Exception:
+                        connection.execute('ROLLBACK')
+                        raise
         return results
 
     def lifecycles(self, where='', parameters=None):

@@ -1,0 +1,112 @@
+"""OTLP import, attribution, replay, and partial-input boundaries."""
+
+import datetime
+import json
+from pathlib import Path
+import tempfile
+import time
+import unittest
+
+from datastore_ui.store import Store
+from discovery.docker_discovery import Inventory
+from scripts.retain_events import retain
+
+
+def batch(identity='a' * 12, trace_id='1' * 32, tool='read_document'):
+    start = 1793188800000000000  # 2026-10-28T12:00:00Z
+    return {'resourceSpans': [{'resource': {'attributes': [
+        {'key': 'service.name', 'value': {'stringValue': 'workspace-assistant'}},
+        {'key': 'service.instance.id', 'value': {'stringValue': identity}},
+        {'key': 'process.pid', 'value': {'intValue': 1}}]},
+        'scopeSpans': [{'scope': {'name': 'demo'}, 'spans': [
+            {'traceId': trace_id, 'spanId': 'a' * 16, 'name': 'workspace-investigation',
+             'startTimeUnixNano': start, 'endTimeUnixNano': start + 100000000,
+             'attributes': [{'key': 'demo.run_id', 'value': {'stringValue': trace_id[:8]}},
+                            {'key': 'demo.mode', 'value': {'stringValue': 'test'}}]},
+            {'traceId': trace_id, 'spanId': 'b' * 16, 'parentSpanId': 'a' * 16,
+             'name': 'execute_tool ' + tool, 'startTimeUnixNano': start + 1000000,
+             'endTimeUnixNano': start + 2000000,
+             'attributes': [{'key': 'gen_ai.tool.name', 'value': {'stringValue': tool}},
+                            {'key': 'gen_ai.operation.name', 'value': {'stringValue': 'execute_tool'}}]}]}]}]}
+
+
+def discovery(path, identities=('a' * 64, 'b' * 64)):
+    model = Inventory(path)
+    model.reconcile({'ID': 'daemon', 'Name': 'test-host'}, [
+        {'Id': identity, 'Names': ['/agent-' + identity[0]], 'State': 'running',
+         'Labels': {'com.docker.compose.project': 'demo', 'com.docker.compose.service': 'agent'}}
+        for identity in identities], time.time())
+    model.state['watch_connected'] = True
+    model.publish()
+    return model
+
+
+class TraceTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.source = self.root / 'agent-traces'
+        self.source.mkdir()
+        self.file = self.source / 'events.jsonl'
+        self.store = Store(self.root / 'staging', self.root / 'data')
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def test_duplicate_retry_growth_partial_tail_and_original_preservation(self):
+        first = batch()
+        partial = json.dumps(batch('b' * 12, '2' * 32))
+        self.file.write_text(json.dumps(first) + '\n' + partial[:20])
+        self.assertEqual(self.store.import_latest_traces()[0]['inserted_spans'], 2)
+        self.assertEqual(self.store.import_latest_traces()[0]['inserted_spans'], 0)
+        self.file.write_text(json.dumps(first) + '\n' + partial + '\n')
+        self.assertEqual(self.store.import_latest_traces()[0]['inserted_spans'], 2)
+        reopened = Store(self.root / 'staging', self.root / 'data')
+        self.assertEqual(reopened.query('SELECT count(*) FROM spans')[1], [(4,)])
+        original = json.loads(reopened.query("SELECT original FROM spans WHERE trace_id=? AND span_id=?", ['1' * 32, 'b' * 16])[1][0][0])
+        self.assertEqual(original['span'], first['resourceSpans'][0]['scopeSpans'][0]['spans'][1])
+        self.assertEqual(original['resource'], first['resourceSpans'][0]['resource'])
+
+    def test_invalid_batch_rolls_back_all_spans_and_ledger(self):
+        invalid = batch()
+        invalid['resourceSpans'][0]['scopeSpans'][0]['spans'][1]['traceId'] = 'broken'
+        self.file.write_text(json.dumps(batch()) + '\n' + json.dumps(invalid) + '\n')
+        with self.assertRaisesRegex(ValueError, 'invalid OTLP'):
+            self.store.import_latest_traces()
+        self.assertEqual(self.store.query('SELECT count(*) FROM spans')[1], [(0,)])
+        self.assertEqual(self.store.query('SELECT count(*) FROM span_batches')[1], [(0,)])
+        self.assertTrue(self.file.exists())
+
+    def test_late_discovery_ambiguity_and_unsupported_instance_identity(self):
+        self.file.write_text(json.dumps(batch()) + '\n')
+        self.store.import_latest_traces()
+        self.assertEqual(self.store.query('SELECT DISTINCT attribution FROM agent_spans')[1], [('unmatched',)])
+        meta = discovery(self.root / 'docker.json')
+        self.store.sync_discovery(meta.path)
+        self.assertEqual(self.store.query('SELECT DISTINCT attribution, discovered_container_id FROM agent_spans')[1], [('matched', 'a' * 64)])
+        meta.state['instances'].append(dict(meta.state['instances'][0], container_id='a' * 12 + 'c' * 52))
+        meta.publish()
+        self.store.sync_discovery(meta.path)
+        self.assertEqual(self.store.query('SELECT DISTINCT attribution, discovered_container_id FROM agent_spans')[1], [('ambiguous', None)])
+        self.file.write_text(json.dumps(batch('custom-hostname', '3' * 32)) + '\n')
+        self.store.import_latest_traces()
+        self.assertEqual(self.store.query('SELECT DISTINCT attribution FROM agent_spans WHERE trace_id=?', ['3' * 32])[1], [('unmatched',)])
+
+    def test_retention_expires_spans_snapshots_and_prevents_replay(self):
+        self.file.write_text(json.dumps(batch()) + '\n')
+        self.store.import_latest_traces()
+        cutoff = datetime.datetime(2026, 10, 29, tzinfo=datetime.timezone.utc)
+        preview = retain(self.root / 'data', cutoff, 10**8)
+        self.assertEqual(preview['expired_spans'], 2)
+        self.assertEqual(self.store.query('SELECT count(*) FROM spans')[1], [(2,)])
+        retain(self.root / 'data', cutoff, 10**8, apply=True)
+        self.assertEqual(self.store.query('SELECT count(*) FROM spans')[1], [(0,)])
+        self.assertEqual(list((self.root / 'data' / 'trace-captures').glob('*.jsonl')), [])
+        # A new overlapping batch must honor the persisted event-time cutoff.
+        self.file.write_text(json.dumps(batch()) + '\n\n')
+        self.assertEqual(self.store.import_latest_traces()[0]['inserted_spans'], 0)
+        self.assertTrue(self.file.exists())
+
+
+if __name__ == '__main__':
+    unittest.main()

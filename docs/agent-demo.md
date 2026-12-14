@@ -27,9 +27,9 @@ Tetragon → original JSON → existing Vector runtime normalization
 
 Vector listens on internal Compose-network ports 4317/4318. No host port is
 published for OTLP. The app pushes traces; Vector does not scrape an application
-endpoint. This step stages normalized OTLP-shaped trace batches; it does not yet
-import spans into DuckDB, forward them to Langfuse, or add a joint timeline to
-the UI. The existing UI/importer still reads runtime staging only.
+endpoint. Vector stages normalized OTLP-shaped trace batches. The dashboard
+imports these into DuckDB alongside runtime evidence; forwarding to Langfuse
+and exact run-to-process correlation remain future work.
 
 Pydantic AI 2.81.0 and OTel SDK/exporter 1.46.1 are pinned. An explicit tracer
 provider exports run, model, and tool spans. Prompt/completion/tool content and
@@ -49,7 +49,7 @@ Vector represents OTLP trace/span IDs as bytes internally. The trace transform
 hex-encodes IDs, parent IDs, and link IDs before JSON serialization, avoiding
 lossy UTF-8 replacement. Trace files are normalized JSON, not original protobuf
 wire bytes. Do not send these files through the Tetragon-only importer. OTLP
-batches can be retried; a future span importer must deduplicate on trace/span IDs.
+batches can be retried; the dashboard deduplicates on trace/span IDs.
 
 ## Run on Docker Desktop
 
@@ -195,3 +195,45 @@ The final run's evidence is outside Git at
 The test project used fresh telemetry/metadata volumes; existing Desktop data was
 not modified. All isolated services were stopped after acceptance, with evidence
 volumes retained.
+
+## Container investigation dashboard
+
+Start the optional UI against the agent stack:
+
+```sh
+MONITORED_COMPOSE_SERVICE=agent docker compose -p runtime-visibility-desktop \
+  -f compose.yaml -f compose.desktop.yaml -f compose.agent.yaml --profile ui \
+  up -d --build datastore-ui
+```
+
+Open [the dashboard](http://127.0.0.1:8501), choose **Import latest**, then select
+the demo container under **Container**. The selector and both Explore tabs
+are scoped to the configured Compose project (the UI stack’s project by
+default); unrelated projects and unknown identities are omitted. Discovery
+remains daemon-wide. Stopped containers remain selectable
+while discovery retains their metadata. **eBPF events** shows process lifecycles,
+file-permission checks, TCP attempts, and original records. **OTel / APM** shows
+a trace selector, span timing waterfall, tool/model request counts, span errors,
+and original span/resource/scope JSON. TestModel requests are explicitly labeled
+simulated. The shared container and time filters apply to both tabs; the category
+filter applies only to eBPF events. Imports are manual, not a live tail.
+
+Attribution uses an unambiguous Docker ID/prefix from the span resource's
+`container.id` or `service.instance.id`. Non-container instance names, missing
+metadata, and ambiguous prefixes remain unmatched/ambiguous. A shared container
+is context, not proof of a causal relationship between a span and a kernel event.
+No token, cost, or model reasoning claims are inferred from simulated spans.
+
+Span imports preserve original payloads, deduplicate on `(trace_id, span_id)`,
+and commit per complete JSONL snapshot. On conflicting retries, the first
+finished span is retained. `scripts/retain_events.py` also expires stored spans
+and wholly expired trace snapshots using the existing offline retention boundary.
+Stop the UI before running datastore maintenance.
+
+**UI acceptance — 2026-12-13:** The primary Desktop dashboard imported the
+retained demo and displayed 5 process, 10 file, and 3 network observations for
+its selected container, alongside 7 spans, 3 tool calls, 2 simulated model
+requests, and a 169.7 ms trace waterfall. Existing datastore evidence was
+preserved. The UI image passed 46 Python tests (one agent-only test skipped);
+after tightening cross-container trace filtering, all 3 dashboard tests passed
+again, including a shared trace across two containers.
