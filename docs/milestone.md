@@ -18,8 +18,8 @@ by default.
 Milestones 1–4 retain their historical evidence below. Milestone 5 is complete
 for the bounded local-lab scope and manual TTL agreed below; milestones 6–10
 are tracked below: M6 Docker discovery is implemented; Kubernetes validation
-was deferred by the user on 2026-12-13. M7 is in progress with the container
-investigation UI implemented; M8–10 remain planned. Complete one agreed
+was deferred by the user on 2026-12-13. M7 is complete for the deterministic
+Docker demo. M7.5 broadens monitoring coverage before M8–10. Complete one agreed
 step at a time. Docker Desktop remains the primary environment;
 Docker-native discovery comes first, followed by local Kubernetes discovery
 validation; production Kubernetes packaging and shared database serving are deferred.
@@ -456,9 +456,9 @@ runtime-specific coverage, and broader deployment hardening remain deferred.
 
 ## Milestone 7: Instrumented agent and eBPF investigation demo
 
-**Current status — app, OTLP transport, descendant coverage, span storage, and
-container investigation UI implemented, 2026-12-13. Exact run-to-process
-correlation and real-model acceptance remain open.**
+**Complete for the deterministic Docker demo.** The investigation UI shows
+an inferred root execution, observed descendants, and unresolved candidates.
+Live model validation moves to M7.5.
 
 The user selected Pydantic AI with native OpenTelemetry instrumentation and
 explicitly dropped TLS probing. The demo reads a fixture, fetches local docs, and
@@ -516,9 +516,46 @@ or ancestry is unresolved. Namespace PID matching is deferred. See the
 [correlation design](ebpf-trace-correlation.md) for the query and validation.
 Regression tests cover container
 filtering, original preservation, retries, malformed batches, late/ambiguous
-identity, and offline span retention. Exact run-to-process correlation and
-real-model acceptance remain open. TLS probes are dropped; no inference costs
-were incurred.
+identity, and offline span retention. The demo verified the inferred root and
+the recorded agent → shell → Python chain. Broader correlation evaluation
+remains in M9.
+
+## Milestone 7.5: Workload demos and monitoring coverage
+
+Exercise several benign agent workflows and determine whether the dashboard
+has enough application and kernel evidence to explain their behavior before
+designing security detection rules.
+
+| Workflow | What to verify |
+| --- | --- |
+| Local document review | Tool spans and file permission checks for synthetic inputs and a generated report |
+| Local service lookup | Tool spans and TCP attempts for a request to a fixture service |
+| Subprocess analysis with a controlled failure | Tool outcome in the trace, observed execution and exit events, and readable parent links |
+| Parallel runs in separate Compose containers | Each selected trace shows evidence from its own container |
+| One live model run | Confirm a provider response and inspect model and tool spans alongside whatever provider and local traffic Tetragon observes |
+
+Run the deterministic cases first. For the live run, agree on a provider, model,
+and spending cap. Use synthetic inputs, pass credentials outside Git, keep the
+existing request and tool budgets, and bound provider output. Record the actual
+tool choices and outcomes.
+
+For each workflow, compare its tool outcomes with the raw Tetragon capture,
+normalized records, and dashboard. Record what was visible, missing, or
+ambiguous. Distinguish a missing kernel observation from a gap in policy scope,
+normalization, or correlation. For example, an existing connection can carry
+another request without a fresh TCP connect event.
+
+Add an observation event type only when a demo exposes a specific gap that
+prevents explaining behavior. Candidate gaps include file rename or delete and
+short-lived child processes that execute no new binary. If the current process,
+file, and TCP coverage is sufficient, record that decision. For any added
+signal, verify what its hook proves and check how much extra event traffic it
+adds.
+
+M7.5 is complete when the workflows have a repeatable runbook, one live model
+run is verified, and a coverage matrix records the evidence and any justified
+collector changes. Security rules start in M8. Detection quality and deeper
+concurrency evaluation remain in M9.
 
 ## Milestone 8: Explainable security detections
 
