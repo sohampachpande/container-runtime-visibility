@@ -76,8 +76,9 @@ atomic metadata snapshot on a separate volume; the UI joins it at query time by
 host and unambiguous ID prefix. Native Compose labels group service instances.
 Vector and the UI have no Docker socket. See [identity, health, and gaps](process-noise.md).
 
-File and TCP policies match `/nodejs/bin/node` host-wide, independently of
-process-event selection. File paths must use the disposable probe prefix.
+File and TCP policies match `/nodejs/bin/node` and the dedicated agent Python
+executable plus descendants, host-wide. File paths must use the disposable probe
+prefix or agent workspace.
 Permission checks do not prove completed reads, and TCP attempts do not prove
 successful connections. See [verified coverage and probes](security-events.md).
 
@@ -108,8 +109,10 @@ permission checks, and connection attempts within collection scope. They cannot
 establish task intent, completed reads, or successful network communication by
 themselves.
 
-The planned Langfuse demo pairs application run/tool spans with runtime evidence.
-Inspect actual export schemas before choosing an integration. A verified
+The Pydantic AI demo exports run/model/tool spans over OTLP/HTTP to a separate
+Vector trace path. A deterministic three-tool run and descendant kernel coverage
+are verified; real-model validation, span import, and combined UI remain pending.
+See [the demo](agent-demo.md). A verified
 workload/process identity bridge is required; workload/time proximity alone is
 a candidate association, not proof of causation. Correlation is not implemented.
 

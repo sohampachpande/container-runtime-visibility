@@ -453,14 +453,22 @@ Resource samples and repeatable commands are in
 File/network executable scope remains unchanged. Kubernetes validation, agent
 runtime-specific coverage, and broader deployment hardening remain deferred.
 
-## Milestone 7: Minimal Langfuse and eBPF investigation demo
+## Milestone 7: Instrumented agent and eBPF investigation demo
 
-Combine Langfuse traces from a sandboxed agent application with runtime evidence
-in one investigation view before designing cross-source detections. Begin with
-one agent run at a time, one tool subprocess, a fake-file check, and a local TCP
-attempt. Juice Shop remains available as the existing pipeline acceptance workload.
-Inspect actual Langfuse export schemas and access options before choosing the
-integration path; a generic multi-provider framework is not required.
+**Current status — app, OTLP transport, and descendant coverage implemented;
+span storage/correlation UI still pending, 2026-12-13.**
+
+The user selected Pydantic AI with native OpenTelemetry instrumentation and
+explicitly dropped TLS probing. The demo reads a fixture, fetches local docs, and
+runs a fixed analysis subprocess. It pushes spans to Vector over OTLP/HTTP;
+trace batches use a separate JSONL path. Langfuse is an optional future backend,
+not a prerequisite for this collection step. See [the agent demo](agent-demo.md).
+
+A deterministic TestModel run exercises the real tools without a model API call.
+The dedicated agent Python executable and descendants match the observation-only
+file/TCP policies. The existing runtime importer/UI does not yet ingest spans or
+provide the combined investigation view; this collection step does not complete
+Milestone 7. Real model reasoning/provider traffic is not yet validated.
 
 **Success criteria**
 
@@ -478,6 +486,23 @@ integration path; a generic multi-provider framework is not required.
 5. Reproduce the single-run demo and verify associations against known actions.
    Document freshness and collection limits; concurrent-run accuracy is a
    Milestone 9 gate, not a claim of this minimal demo.
+
+**Collection-step acceptance — 2026-12-13**
+
+The packaged deterministic Pydantic AI run delivered seven spans to Vector over
+OTLP/HTTP with intact trace/span/parent IDs and all three tool spans. Updated
+Tetragon policies loaded and retained the agent → shell → ordinary Python chain,
+including file and TCP observations from both Python executables. Five lifecycle,
+ten file, and three TCP records matched their original raw objects. Unrelated
+Python and an out-of-prefix control were excluded from the kprobe policies while
+remaining visible in lifecycle collection. Agent instrumentation/content-exclusion
+and existing regression tests passed, as did 17 Vector tests. Both runtime and
+trace staging use the explicit manual seven-day TTL. See
+[reproduction and limits](agent-demo.md#recorded-acceptance--2026-12-13).
+
+This completes the requested app/transport/policy step, not the full investigation
+milestone: span import, run-to-process correlation, combined UI, and real-model
+acceptance remain open. TLS probes are dropped; no inference costs were incurred.
 
 ## Milestone 8: Explainable security detections
 

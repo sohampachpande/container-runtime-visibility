@@ -1,0 +1,3 @@
+Synthetic incident notes: the example service retried a documentation fetch.
+Inspect the documentation and count these notes before preparing a report.
+These notes contain no real credentials or production data.

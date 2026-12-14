@@ -33,7 +33,9 @@ checks, and outbound TCP connection attempts. It does not enforce policy.
 
 The pipeline is Tetragon JSON events → Vector normalization, routing and
 low-cardinality metrics → JSONL staging → Parquet → native DuckDB tables →
-the optional Streamlit investigation UI. Retain process and workload context;
+the optional Streamlit investigation UI. Agent OTLP traces use a separate Vector
+source and JSONL directory; span import/correlation/UI integration remain pending.
+Retain process and workload context;
 do not use PIDs or raw file paths as metric labels. Validate actual Tetragon
 output before promising fields or coverage.
 
@@ -43,9 +45,11 @@ output before promising fields or coverage.
   snapshot in the UI; no per-container selection refresh is required. Container
   lifecycle evidence is retained independently of metadata. File and network
   policy executable filters remain host-wide, not container filters.
-- The bundled file/network policies match Juice Shop's `/nodejs/bin/node`; file
-  matching is restricted to a disposable probe prefix. Other applications need
-  suitable policy configuration and live validation.
+- File/network policies match `/nodejs/bin/node` and the agent's dedicated
+  `/opt/runtime-agent/python3.12`, including descendants via `followChildren`.
+  File paths are limited to the sensitive probe prefix and disposable agent
+  workspace. These are host-wide executable filters, not container isolation.
+  New runtimes/images require actual executable-path and descendant validation.
 - Docker-native discovery is implemented. Kubernetes discovery/validation is
   user-deferred; enforcement is out of scope. Anomaly detection and agent/OTel
   correlation remain future work. ClickHouse is a possible future server if
@@ -58,6 +62,8 @@ output before promising fields or coverage.
 - `compose.yaml`: Tetragon, Vector and optional datastore UI.
 - `compose.desktop.yaml`: Docker Desktop Linux VM overrides.
 - `compose.demo.yaml`: optional OWASP Juice Shop workload.
+- `compose.agent.yaml`, `agent_app/`: Pydantic AI tools and OTLP trace-export demo.
+- `scripts/verify-agent.py`: deterministic trace-ID and descendant-coverage acceptance.
 - `collector/tetragon/`: collector configuration and tracing policies.
 - `collector/vector/vector.toml`: normalization, filters, routing and Vector tests.
 - `discovery/`: Docker-native metadata inventory/events and persistent history.

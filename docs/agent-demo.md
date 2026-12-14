@@ -1,0 +1,197 @@
+# Instrumented Pydantic AI workspace assistant
+
+The optional agent demo runs one Pydantic AI agent with three bounded tools:
+
+1. `read_document`: read the synthetic incident notes in
+   `/tmp/runtime-visibility-agent/incident.txt`.
+2. `fetch_documentation`: fetch the local fixture at
+   `http://agent-docs:8080/guide.txt` (at most 64 KiB, five-second timeout).
+3. `run_analysis`: launch a fixed shell script which execs ordinary Python,
+   reads the notes, fetches the guide, and writes line/word counts to
+   `/tmp/runtime-visibility-agent/report.json` (ten-second process timeout).
+
+There is no model-controlled filename, URL, or shell command. The task is fixed
+for this initial lab. The agent has a five-model-request and three-tool-call
+budget. Tool calls may overlap inside a run; there is no concurrent-run
+attribution claim.
+
+## Data path
+
+```text
+Pydantic AI instrumentation → OTLP/HTTP POST http://vector:4318/v1/traces
+  → separate Vector trace normalization
+      → /var/lib/vector/agent-traces/events-YYYY-MM-DD.jsonl
+Tetragon → original JSON → existing Vector runtime normalization
+      → /var/lib/vector/staging/events-YYYY-MM-DD.jsonl
+```
+
+Vector listens on internal Compose-network ports 4317/4318. No host port is
+published for OTLP. The app pushes traces; Vector does not scrape an application
+endpoint. This step stages normalized OTLP-shaped trace batches; it does not yet
+import spans into DuckDB, forward them to Langfuse, or add a joint timeline to
+the UI. The existing UI/importer still reads runtime staging only.
+
+Pydantic AI 2.81.0 and OTel SDK/exporter 1.46.1 are pinned. An explicit tracer
+provider exports run, model, and tool spans. Prompt/completion/tool content and
+binary content are disabled. Static tool definitions, model metadata, IDs,
+timings, and status remain. The application prints its final result as normal
+CLI output, separately from exported spans. Process arguments are still visible
+to Tetragon; do not put credentials or sensitive content in command arguments.
+
+The resource records service name, container hostname (`service.instance.id`),
+namespace PID, and actual executable path. The root span adds a generated
+`demo.run_id`; stdout reports the same run ID and trace ID. Host PIDs are distinct
+from namespace PIDs. The acceptance script associates one fresh container/run
+with observed process identities as test ground truth; a general run-to-process
+correlation engine remains future work.
+
+Vector represents OTLP trace/span IDs as bytes internally. The trace transform
+hex-encodes IDs, parent IDs, and link IDs before JSON serialization, avoiding
+lossy UTF-8 replacement. Trace files are normalized JSON, not original protobuf
+wire bytes. Do not send these files through the Tetragon-only importer. OTLP
+batches can be retried; a future span importer must deduplicate on trace/span IDs.
+
+## Run on Docker Desktop
+
+From the repository root, build the app:
+
+```sh
+docker compose -p runtime-visibility-desktop \
+  -f compose.yaml -f compose.desktop.yaml -f compose.agent.yaml \
+  --profile agent build agent
+```
+
+Start/update the collector, discovery, Vector, and local documentation server.
+Explicit recreation reloads the mounted policies and Vector configuration;
+it creates a temporary observation gap but preserves existing volumes.
+Make sure another project is not already running a host-level collector.
+
+```sh
+docker compose -p runtime-visibility-desktop \
+  -f compose.yaml -f compose.desktop.yaml -f compose.agent.yaml \
+  --profile agent up -d --build --force-recreate tetragon discovery vector agent-docs
+docker compose -p runtime-visibility-desktop \
+  -f compose.yaml -f compose.desktop.yaml -f compose.agent.yaml \
+  exec -T tetragon tetra --server-address unix:///var/run/tetragon/tetragon.sock tracingpolicy list
+```
+
+Require both policies to be enabled, then run the default deterministic mode:
+
+```sh
+docker compose -p runtime-visibility-desktop \
+  -f compose.yaml -f compose.desktop.yaml -f compose.agent.yaml \
+  --profile agent run --rm agent --model test
+```
+
+`test` uses Pydantic AI's TestModel: it invokes all three real tools and emits
+instrumentation, but calls no LLM and needs no model API key. Its final response
+explicitly identifies it as a test. This validates collection and tool effects,
+not real model reasoning or model-provider networking.
+
+For a real model, supply a Pydantic AI model identifier through `--model` or
+`AGENT_MODEL` and the required provider credentials externally. The image installs
+the OpenAI provider extra; `OPENAI_API_KEY` is passed through from the host only
+when supplied. Other providers require their dependencies and Compose environment
+configuration. No real-provider calls were made during acceptance. Real-model
+runs may cost money and may fail the fixed tool budget; failures remain failures,
+not fabricated successful results.
+
+The report lives in the app container. `--rm` removes that disposable report on
+exit; use a named container without `--rm` and copy it out if needed. No host
+workspace is mounted into the agent. On native Linux omit `compose.desktop.yaml`
+and pass the same project/files to the verification command.
+
+## Kernel coverage
+
+The image copies Python to `/opt/runtime-agent/python3.12` so the agent has an
+explicit executable identity distinct from ordinary Python services. Both
+existing policies now match that path and retain `/nodejs/bin/node`, with
+`followChildren: true`. The shell tool execs `/usr/local/bin/python3.12`, proving
+coverage of a different descendant executable. File matching adds the disposable
+agent workspace prefix and keeps the old sensitive probe prefix.
+
+These selectors are host-wide executable/descendant filters, not container
+isolation. Another process executing the same agent binary can match. Policies
+must load before the agent starts. A new interpreter/image needs its actual path
+validated. File events remain permission checks, not proof of completed reads;
+Kernel networking also sees the agent's OTLP export connection, not just tool
+or provider calls. TCP events remain attempts, not proof of establishment, per-request traffic,
+transferred bytes, or exfiltration. No payload/TLS sensor, enforcement action,
+mmap/truncate coverage, DNS attribution, or general syscall audit is added.
+
+## Verification
+
+After the services are ready:
+
+```sh
+python3 scripts/verify-agent.py --desktop
+```
+
+The script runs a uniquely named deterministic probe, checks exact received trace
+IDs and the three tool spans, verifies the agent → shell → child Python execution
+chain, and matches file/TCP observations from both Python executables to original
+raw records. It also runs unrelated-Python and out-of-prefix negative controls.
+Only its disposable probe/control containers are removed. JSON evidence is saved
+to a temporary directory outside Git. `--project` and repeated `-f` options support
+isolated stacks. Do not run the script with model credentials in CLI arguments.
+
+Unit instrumentation tests run in the agent image with no external network:
+
+```sh
+docker run --rm --network none --memory 256m \
+  --entrypoint /opt/runtime-agent/python3.12 \
+  --mount type=bind,source="$PWD",target=/workspace,readonly \
+  --workdir /workspace --env PYTHONPATH=/workspace \
+  runtime-visibility-desktop-agent \
+  -m unittest discover -s tests -p test_agent_app.py -v
+```
+
+## Retention and delivery boundary
+
+The existing manual seven-day staging TTL now also previews/expires inactive
+`agent-traces/events-*.jsonl` files after pausing Vector/UI. Use
+`scripts/retain_staging.py --desktop`; preview before explicit `--apply`.
+Run maintenance between agent runs: the OTLP exporter has bounded retries and
+in-memory buffering, not a durable client queue. SDK flush completion alone does
+not prove receiver persistence; the live verification checks actual received
+files. Imports, trace retention, correlation, and backend forwarding are separate
+concerns. No trace-specific delivery, crash durability, or capacity guarantee is
+claimed by the runtime pipeline's earlier acceptance.
+
+## Recorded acceptance — 2026-12-13
+
+On Docker Desktop ARM64, Linux `7.0.14-linuxkit`, with pinned Tetragon v1.7.0
+and Vector 0.60.0, both observation policies loaded successfully in the isolated
+`runtime-visibility-m7-live` project. The final packaged deterministic run yielded:
+
+- Seven received spans, including the root, agent invocation, two simulated model
+  requests, and all three tool spans. Trace/span/parent IDs matched exactly after
+  hex normalization, with a valid parent tree and matching run ID.
+- Five lifecycle, ten file-permission, and three TCP-attempt observations. Counts
+  are one bounded sample, not a guarantee of one event per operation. The network
+  events include telemetry export as well as documentation access.
+- Agent → `/bin/sh` → `/usr/local/bin/python3.12` lineage. Both the dedicated
+  agent and ordinary child Python produced file and TCP observations; each
+  normalized runtime record equaled its original Tetragon object.
+- An unrelated ordinary Python container could access the same workspace prefix
+  and local docs without matching the two kprobe policies. A selected agent
+  executable accessing a control path outside the prefixes also produced no file
+  event. Both controls still had execution/exit records, so absence of kprobe
+  records was not mistaken for missing lifecycle collection.
+- The agent unit test passed with no external network and a 256 MiB limit,
+  including exclusion of fixture content from span attributes/events. The UI
+  regression image passed 41 tests, with the agent-only test intentionally skipped
+  there and executed separately. All 17 pinned Vector tests passed, including
+  trace/span/parent/link ID preservation. TTL tests cover both staging streams.
+
+One point sample was Tetragon 197.1 MiB/256 MiB, Vector 61.2 MiB/128 MiB,
+local docs 20.4 MiB/64 MiB. Limits were not raised; this is not an overhead or
+capacity benchmark. No real model API calls were made, and no model reasoning,
+provider connection behavior, span database ingestion, or UI correlation is
+claimed by these checks.
+
+The final run's evidence is outside Git at
+`/var/folders/ql/3_k62qj12s5djqktwwbs6py80000gn/T/runtime-visibility-agent-evidence-0n48bght/`.
+The test project used fresh telemetry/metadata volumes; existing Desktop data was
+not modified. All isolated services were stopped after acceptance, with evidence
+volumes retained.

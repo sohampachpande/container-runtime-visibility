@@ -1,0 +1,3 @@
+pydantic-ai-slim[openai]==2.81.0
+opentelemetry-sdk==1.46.1
+opentelemetry-exporter-otlp-proto-http==1.46.1

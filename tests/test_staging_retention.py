@@ -1,6 +1,8 @@
 """Staging TTL uses inactivity age, not event-date filenames."""
 
 import json
+import contextlib
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -8,10 +10,31 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts.retain_staging import expire, maintain
+from scripts.retain_staging import expire, maintain, main
 
 
 class StagingRetentionTests(unittest.TestCase):
+    def test_offline_helper_expires_both_streams_without_touching_checkpoints(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ('staging', 'agent-traces'):
+                directory = root / name
+                directory.mkdir()
+                old = directory / 'events-2020-01-01.jsonl'
+                old.write_text('expired test event\n')
+                os.utime(old, (1, 1))
+                (directory / 'events-2026-12-13.jsonl').write_text('recent event\n')
+            (root / 'checkpoints.json').write_text('keep')
+            arguments = ['retain_staging', '--offline', str(root / 'staging'),
+                         '--agent-traces', str(root / 'agent-traces'), '--apply']
+            with patch('sys.argv', arguments), contextlib.redirect_stdout(io.StringIO()) as output:
+                main()
+            self.assertEqual(set(json.loads(output.getvalue())), {'runtime', 'agent_traces'})
+            for name in ('staging', 'agent-traces'):
+                self.assertFalse((root / name / 'events-2020-01-01.jsonl').exists())
+                self.assertTrue((root / name / 'events-2026-12-13.jsonl').exists())
+            self.assertEqual((root / 'checkpoints.json').read_text(), 'keep')
+
     def test_preview_apply_boundary_and_unrelated_files(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

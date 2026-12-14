@@ -14,5 +14,7 @@ spec:
             - operator: In
               values:
                 - /nodejs/bin/node
+                - /opt/runtime-agent/python3.12
+              followChildren: true
           matchActions:
             - action: Post

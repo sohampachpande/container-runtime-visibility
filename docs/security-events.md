@@ -1,6 +1,6 @@
 # Milestone 5: raw security-event probes
 
-Status: both policies loaded and controlled probes passed on Docker Desktop
+Historical M5 status: both policies loaded and controlled probes passed on Docker Desktop
 on 2026-10-27 (event timestamps are 2026-10-28 UTC).
 This is step 1 of [the action plan](../plans/milestone-5-datastore-plan.md).
 
@@ -24,6 +24,16 @@ This is step 1 of [the action plan](../plans/milestone-5-datastore-plan.md).
   DuckDB with exact original-object preservation. See
   [the storage evidence](datastore-ingestion.md#verification-and-limits).
 
+## Current agent scope
+
+The policies now also match `/opt/runtime-agent/python3.12` with
+`followChildren: true` and add `/tmp/runtime-visibility-agent/` to file prefixes.
+Node.js matching remains; its descendants are now included too. An unrelated
+ordinary Python process is excluded, while ordinary Python launched through the
+agent's shell tool is included. See [agent setup and live evidence](agent-demo.md).
+These remain host-wide binary/descendant selectors, not container filters.
+The M5 examples below record the original narrower scope.
+
 ## Observations and limits
 
 | Category | Collector source | Initial scope |
@@ -32,11 +42,10 @@ This is step 1 of [the action plan](../plans/milestone-5-datastore-plan.md).
 | Sensitive-file access | `security_file_permission` kprobe and return probe | Node.js and disposable protected-path prefix |
 | Outbound TCP attempt | `tcp_connect` kprobe | `/nodejs/bin/node` executions |
 
-The table describes collector scope. Raw execution/exit collection remains
-host-wide; [Vector now retains lifecycle records only for the selected Juice
-Shop container](process-noise.md). File/network routing and the policies below
-are unchanged. This keeps shell/tool execution inside Juice Shop visible while
-excluding the lab's infrastructure processes from new normalized storage.
+The table describes collector scope. Raw execution/exit collection remains host-wide;
+[Vector retains container lifecycle records independently of discovery](process-noise.md).
+Infrastructure container activity can also reach normalized storage. File/network
+event normalization is unchanged; the policy selectors have expanded as above.
 
 The policies use `Post` only. No enforcement, payload bytes, or real credentials
 are collected. The file policy reports a permission mask and permission-hook
@@ -57,47 +66,26 @@ and [TCP hooks](https://github.com/cilium/tetragon/blob/v1.7.0/examples/tracingp
 Kernel compatibility is established by successful loading and events, not YAML
 syntax. A missing hook or failed sensor is a failed acceptance check.
 
-## Why the MVP filters for Node.js
+## Executable and descendant selection
 
-Tetragon observes Linux kernel operations independently of application language.
-Our `matchBinaries` selectors deliberately retain file/network observations
-only when the current executable matches `/nodejs/bin/node`. This is the
-executable in the Juice Shop image, not a filter for all JavaScript programs
-or all processes inside that container. It keeps the first exercise focused.
+Tetragon is language-independent; our policy selectors determine what gets
+observed. They match `/nodejs/bin/node` and the copied agent interpreter
+`/opt/runtime-agent/python3.12`, then follow their descendants. File observations
+still require one of the configured path prefixes.
 
-| Process performing the operation | File policy | Network policy |
-|---|---|---|
-| `/nodejs/bin/node` | Matches only the protected probe-path prefix | Matches TCP attempts reaching `tcp_connect` |
-| A Node.js executable at another path | Excluded | Excluded |
-| Python interpreter or a Python-based agent | Excluded | Excluded |
-| A different executable launched by Node.js, such as `curl` | Excluded | Excluded |
+| Operation performer | Current file/network eligibility |
+|---|---|
+| Either selected root executable | Matches, subject to file-prefix restriction |
+| `/bin/sh` or ordinary Python launched by the agent | Included through descendant tracking |
+| Standalone `/usr/local/bin/python3.12` | Excluded unless it has a selected ancestor |
+| Another container running the selected agent binary | Eligible: executable selection is host-wide |
 
-The live negative probe verifies exclusion of shell/`cat`; the other executable
-examples describe the configured selector, not separately tested interpreters.
-The base sensor still collects execution/exit independently of these selectors,
-so an excluded Python process can have execution telemetry without file/network
-telemetry. Executing native library code inside a matching Node.js process does
-not by itself change the executable identity. Launching another executable does.
-
-To extend coverage later:
-
-1. Inspect actual Tetragon execution events to discover interpreter/executable
-   paths. Add the desired paths to `matchBinaries.values` in both policies.
-   Do not assume a shell command name or symlink spelling is the exported path.
-2. Alternatively remove the binary filter and retain suitable resource/workload
-   filters. Removing it from the file policy still leaves the protected-path
-   filter; removing it from the network policy broadens collection across the
-   Linux node. Measure event volume and resource use before broadening scope.
-3. Validate workload/descendant-aware selection where supported by the pinned
-   version and deployment. Interpreter filtering alone cannot distinguish two
-   agents using the same interpreter, and application children may execute
-   different binaries. Verify exported workload identity and define the intended
-   process-tree coverage explicitly.
-
-An agent framework does not require a new kernel collector. Its runtime and
-tool subprocesses must fall within the chosen collection scope. Collection
-scope decides which observations exist; later detection rules decide which
-observations are suspicious. See [Tetragon selectors](https://tetragon.io/docs/concepts/tracing-policy/selectors/).
+The agent live check verifies parent/child positive observations, an unrelated
+interpreter negative, and an out-of-prefix negative. This does not prove every
+future runtime/tool combination or ancestry shape. Load policies before starting
+the workload; inspect actual execution paths and event identities after image
+changes. Lifecycle collection is independent of these two policies. No new
+mmap, truncate, DNS, payload, or TLS coverage is added by broadening selectors.
 
 ## 1. Apply the collector configuration
 
