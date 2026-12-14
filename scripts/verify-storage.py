@@ -12,7 +12,7 @@ import time
 import duckdb
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts.ingest_events import ingest_batch
+from src.ingestion.ingest_events import ingest_batch
 
 
 def main():

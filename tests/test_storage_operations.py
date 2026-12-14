@@ -13,9 +13,9 @@ from unittest.mock import patch
 
 import duckdb
 
-from datastore_ui.store import Store
-from scripts.ingest_events import ingest_batch
-from scripts.retain_events import retain
+from src.datastore_ui.store import Store
+from src.ingestion.ingest_events import ingest_batch
+from src.ingestion.retain_events import retain
 from test_ingest_events import execution
 
 
@@ -143,7 +143,7 @@ class StorageOperationsTests(unittest.TestCase):
             if args:
                 raise OSError(errno.ENOSPC, 'injected database disk full')
             return original(*args, **kwargs)
-        with patch('scripts.ingest_events.duckdb.connect', connect):
+        with patch('src.ingestion.ingest_events.duckdb.connect', connect):
             with self.assertRaises(OSError):
                 ingest_batch(source, self.directory / 'parquet', self.store.database)
         self.assertEqual(self.count(), 0)
@@ -153,7 +153,7 @@ class StorageOperationsTests(unittest.TestCase):
     def test_publication_disk_full_preserves_source_and_retry(self):
         source = self.capture('events.jsonl', [1, 2])
         parquet = self.directory / 'parquet'
-        with patch('scripts.ingest_events.os.link', side_effect=OSError(errno.ENOSPC, 'injected disk full')):
+        with patch('src.ingestion.ingest_events.os.link', side_effect=OSError(errno.ENOSPC, 'injected disk full')):
             with self.assertRaises(OSError):
                 ingest_batch(source, parquet, self.store.database)
         self.assertEqual(self.count(), 0)
@@ -165,7 +165,7 @@ class StorageOperationsTests(unittest.TestCase):
         source = self.capture('crash.jsonl', range(200))
         program = '''
 import os, signal, sys
-from scripts import ingest_events
+from src.ingestion import ingest_events
 original = ingest_events.duckdb.connect
 class Connection:
     def __init__(self, connection): self.connection = connection

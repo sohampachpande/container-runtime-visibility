@@ -141,7 +141,7 @@ Unit instrumentation tests run in the agent image with no external network:
 docker run --rm --network none --memory 256m \
   --entrypoint /opt/runtime-agent/python3.12 \
   --mount type=bind,source="$PWD",target=/workspace,readonly \
-  --workdir /workspace --env PYTHONPATH=/workspace \
+  --workdir /workspace --env PYTHONPATH=/workspace/demo \
   runtime-visibility-desktop-agent \
   -m unittest discover -s tests -p test_agent_app.py -v
 ```
@@ -195,6 +195,8 @@ The final run's evidence is outside Git at
 The test project used fresh telemetry/metadata volumes; existing Desktop data was
 not modified. All isolated services were stopped after acceptance, with evidence
 volumes retained.
+
+The agent source and Dockerfile live in `demo/agent_app/`.
 
 ## Container investigation dashboard
 

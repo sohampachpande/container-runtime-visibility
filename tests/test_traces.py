@@ -7,9 +7,9 @@ import tempfile
 import time
 import unittest
 
-from datastore_ui.store import Store
-from discovery.docker_discovery import Inventory
-from scripts.retain_events import retain
+from src.datastore_ui.store import Store
+from src.discovery.docker_discovery import Inventory
+from src.ingestion.retain_events import retain
 
 
 def batch(identity='a' * 12, trace_id='1' * 32, tool='read_document'):

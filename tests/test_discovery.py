@@ -6,8 +6,8 @@ import tempfile
 import time
 import unittest
 
-from discovery.docker_discovery import HISTORY_SECONDS, Inventory
-from datastore_ui.store import Store
+from src.discovery.docker_discovery import HISTORY_SECONDS, Inventory
+from src.datastore_ui.store import Store
 from test_datastore_ui import event
 
 

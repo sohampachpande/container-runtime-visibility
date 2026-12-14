@@ -2,7 +2,7 @@
 
 Historical M5 status: both policies loaded and controlled probes passed on Docker Desktop
 on 2026-10-27 (event timestamps are 2026-10-28 UTC).
-This is step 1 of [the action plan](../plans/milestone-5-datastore-plan.md).
+This records the initial Milestone 5 security-event probes.
 
 ## Verified local evidence
 
@@ -167,7 +167,7 @@ This raw probe alone does not establish storage or operational acceptance.
 
 ## Disable a policy
 
-Move only the selected YAML file out of `collector/tetragon/policies/`, then
+Move only the selected YAML file out of `config/tetragon/policies/`, then
 recreate the collector with the same Compose command and verify its policy
 list. Startup policies reload from disk on recreation; edits alone do not
 change an already running sensor. Preserve captures before cleanup and do not

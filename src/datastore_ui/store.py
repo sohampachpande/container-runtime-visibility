@@ -10,8 +10,8 @@ import threading
 
 import duckdb
 
-from scripts.ingest_events import EVENT_TABLE, ingest_batch
-from datastore_ui.traces import SPAN_TABLE, SPAN_VIEW, project_spans
+from src.ingestion.ingest_events import EVENT_TABLE, ingest_batch
+from src.datastore_ui.traces import SPAN_TABLE, SPAN_VIEW, project_spans
 
 
 VIEW = '''CREATE OR REPLACE VIEW security_events AS

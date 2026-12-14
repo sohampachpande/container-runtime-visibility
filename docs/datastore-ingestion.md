@@ -5,9 +5,7 @@ not raw Tetragon logs or mixed Docker diagnostics. Fresh process, file, and TCP
 records passed through Vector, staging, Parquet, and reopened DuckDB on
 2026-10-27. Manual offline retention and process-crash checks were added on 2026-12-06;
 bounded live recovery/load checks are recorded below. Staging now uses the manual
-seven-day TTL procedure below. Follow
-[the action plan](../plans/milestone-5-datastore-plan.md) and
-[the datastore decision](datastore.md).
+seven-day TTL procedure below. See [the datastore decision](datastore.md).
 
 These commands describe the host-side CLI workflow. The optional
 [containerized dashboard](datastore-ui.md) instead reads Vector's shared volume
@@ -56,7 +54,7 @@ controlled by the querying session.
 
 Vector normalizes verified file/network fields; the importer preserves them in
 `normalized_event`. Common investigation columns are typed separately. Saved
-[SQL investigations](../queries/security-events.sql) query category, execution
+[SQL investigations](queries/security-events.sql) query category, execution
 history, protected paths, and outbound endpoints without duplicating the schema
 mapping inside the importer.
 
@@ -181,7 +179,7 @@ import sys
 import duckdb
 with duckdb.connect(sys.argv[1], read_only=True) as connection:
     statements = connection.extract_statements(
-        pathlib.Path('queries/security-events.sql').read_text())
+        pathlib.Path('docs/queries/security-events.sql').read_text())
     for number, statement in enumerate(statements, 1):
         print('Query', number)
         print(connection.execute(statement).fetchall())

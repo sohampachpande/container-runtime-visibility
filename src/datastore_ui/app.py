@@ -1,4 +1,4 @@
-"""Streamlit dashboard; run with `python -m streamlit run datastore_ui/app.py`."""
+"""Streamlit dashboard; run with `python -m streamlit run src/datastore_ui/app.py`."""
 
 import datetime
 import errno
@@ -10,8 +10,8 @@ import duckdb
 import pandas as pd
 import streamlit as st
 
-from datastore_ui.store import Store
-from datastore_ui.agent_view import render as render_apm
+from src.datastore_ui.store import Store
+from src.datastore_ui.agent_view import render as render_apm
 
 
 st.set_page_config(page_title='Runtime visibility', page_icon='◉', layout='wide')
