@@ -28,8 +28,9 @@ Tetragon → original JSON → existing Vector runtime normalization
 Vector listens on internal Compose-network ports 4317/4318. No host port is
 published for OTLP. The app pushes traces; Vector does not scrape an application
 endpoint. Vector stages normalized OTLP-shaped trace batches. The dashboard
-imports these into DuckDB alongside runtime evidence; forwarding to Langfuse
-and exact run-to-process correlation remain future work.
+imports these into DuckDB alongside runtime evidence. The dashboard uses the
+[eBPF and trace correlation design](ebpf-trace-correlation.md) to associate
+runtime evidence with a run. Forwarding to Langfuse remains future work.
 
 Pydantic AI 2.81.0 and OTel SDK/exporter 1.46.1 are pinned. An explicit tracer
 provider exports run, model, and tool spans. Prompt/completion/tool content and
@@ -41,9 +42,9 @@ to Tetragon; do not put credentials or sensitive content in command arguments.
 The resource records service name, container hostname (`service.instance.id`),
 namespace PID, and actual executable path. The root span adds a generated
 `demo.run_id`; stdout reports the same run ID and trace ID. Host PIDs are distinct
-from namespace PIDs. The acceptance script associates one fresh container/run
-with observed process identities as test ground truth; a general run-to-process
-correlation engine remains future work.
+from namespace PIDs. The acceptance script checks the observed process chain
+for a fresh run. The dashboard's root inference uses the reported executable
+and captured runtime evidence.
 
 Vector represents OTLP trace/span IDs as bytes internally. The trace transform
 hex-encodes IDs, parent IDs, and link IDs before JSON serialization, avoiding
@@ -57,6 +58,14 @@ container match. Its offsets share the waterfall's origin. Select a row to see
 the original evidence. A candidate can overlap one tool, multiple tools, or
 another observed run. Startup and exporter activity outside the root window
 remain in the eBPF tab. Import again to include late arrivals.
+
+DuckDB infers the root execution when exactly one captured execution in that
+container matches the root span's executable and could still be active at run
+start. An observed exit or a later execution on the same host PID before run
+start excludes that candidate. DuckDB follows Tetragon's `parent.exec_id` links
+to label observed descendants. Missing or ambiguous evidence leaves events as
+container/time candidates. Tool associations still use timing. The inference
+uses imported telemetry and the existing container lookup.
 
 ## Run on Docker Desktop
 

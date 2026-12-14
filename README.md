@@ -13,27 +13,18 @@ observe the system activity behind an agent's actions?
 
 This project builds on my experience with OpenTelemetry (OTel), adding kernel
 and container telemetry as another source of visibility. The longer-term goal
-is to connect that activity to agent runs and tool calls. That correlation is
-future work. The lab includes OWASP Juice Shop plus an instrumented Pydantic AI
-workspace assistant whose traces are staged separately through Vector.
+is to connect that activity to agent runs and tool calls. The dashboard now
+shows runtime evidence for a selected trace. The lab includes OWASP Juice Shop
+and an instrumented Pydantic AI workspace assistant.
 
 ## What We Built
 
 ```text
 Docker Desktop's Linux VM
-  │
-  Tetragon ── raw JSON logs ──► Vector
-                                 │
-                         normalized JSONL
-                         shared Docker volume
-                                 │ read-only mount
-                                 ▼
-                        datastore-ui container
-                         "Import latest" button
-                                 │
-                      snapshot → Parquet → DuckDB
-                                              │
-                                       Streamlit UI / SQL
+  Tetragon ── runtime JSON ──► Vector ── JSONL → Parquet ─┐
+  Agent ───── OTLP traces ───► Vector ── JSONL ───────────┼─► DuckDB
+  Docker discovery ── container metadata ────────────────┘      │
+                                                     Streamlit UI / SQL
 ```
 
 Docker discovery runs separately, watching native Engine inventory/events and
@@ -49,14 +40,16 @@ socket access. Attribution can resolve late without rewriting original evidence.
    native DuckDB tables. Validation runs in bounded batches; repeated imports
    do not duplicate database records.
 4. **Investigation UI:** a separate container owns DuckDB and provides filters,
-   charts, original-event inspection, grouped process lifecycles, and a
-   read-only SQL editor.
+   a trace waterfall, runtime event inspection, process ancestry, and a read-only
+   SQL editor. DuckDB infers the run's root execution using container identity,
+   executable, and observed lifetime, then follows Tetragon parent execution IDs.
+   Tool associations use timing and overlapping matches remain ambiguous.
 
 ## Status
 
 **Milestone 5 is complete for the bounded local-lab scope, including manual
 retention. M6 Docker discovery is implemented; Kubernetes validation is deferred.
-Milestones 7–10 are planned.** See [milestones and verified evidence](docs/milestone.md).
+M7 includes Docker trace correlation.** See [milestones and verified evidence](docs/milestone.md).
 
 | Area | Current state |
 | --- | --- |
@@ -64,7 +57,7 @@ Milestones 7–10 are planned.** See [milestones and verified evidence](docs/mil
 | Collection coverage | File/network policies target Node.js and the dedicated agent Python executable plus descendants; files are restricted to the disposable probe/workspace prefixes. File checks and TCP attempts do not prove completed reads or successful connections. |
 | Workload discovery | Native Docker inventory/events discover containers automatically. The UI groups native Compose services across replacements/replicas; unmatched evidence is retained. [Identity and limits](docs/process-noise.md). |
 | Operational work | Imports and retention are manual. Bounded rotation, outage/load, process-crash, and disk-full checks passed; automatic retention scheduling, hard quotas, and production-capacity guarantees remain outside acceptance. [Evidence and limits](docs/datastore-ingestion.md#live-storage-acceptance--2026-12-06). |
-| Agent integration | Pydantic AI runs three tools and exports content-excluded OTLP spans to Vector. A deterministic test path is verified; real-model validation and joint span/runtime UI correlation remain pending. [Agent demo](docs/agent-demo.md). |
+| Agent integration | Pydantic AI exports content-excluded OTLP spans to Vector. The deterministic demo verifies the inferred agent execution and observed descendants. Real-model validation remains pending. [Correlation design](docs/ebpf-trace-correlation.md). |
 
 **Instrumented agent:** [Run the Pydantic AI demo and verify OTLP/kernel coverage](docs/agent-demo.md).
 
@@ -87,9 +80,9 @@ docker compose -p runtime-visibility-desktop -f compose.yaml -f compose.desktop.
 
 No per-container selection or application registration is required. Discovery
 uses the native Docker API; only its service has Docker socket access. Vector/UI
-receive no Docker socket. The UI defaults to this Compose project's `juice-shop`
-service across replicas and replacements. Set `MONITORED_COMPOSE_PROJECT` and
-`MONITORED_COMPOSE_SERVICE` for a different default UI scope. Standalone
+receive no Docker socket. The UI defaults to existing containers in this Compose project. Set
+`MONITORED_COMPOSE_PROJECT` and optionally `MONITORED_COMPOSE_SERVICE` to
+change the UI scope. Standalone
 containers are discovered even without Compose labels; their logical workload
 remains unknown. On native Linux omit `compose.desktop.yaml`.
 See [discovery permissions, health, history, and gaps](docs/process-noise.md).

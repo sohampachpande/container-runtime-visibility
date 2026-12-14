@@ -20,14 +20,19 @@ def render_runtime(store, trace_id, roots):
         st.info('Runtime correlation needs an unambiguous Docker container identity.')
         return
     columns, rows, _ = run_events(store, trace_id, container_id, host, start_ns, end_ns)
-    st.caption('Candidate associations use container identity and event time. Offsets are measured from the root span start.')
+    st.caption('Process links use a unique executable match within the container at run start, then recorded parent execution IDs. Tool associations use timing.')
     if not rows:
         st.info('No imported runtime events match this container and run window.')
         return
     events = pd.DataFrame(rows[:200], columns=columns)
+    root_id = events['inferred_root_exec_id'].iloc[0]
+    if root_id:
+        st.caption(f'Inferred root execution ID: {root_id}')
+    else:
+        st.caption('No unique root execution inferred. Events remain container/time candidates.')
     if len(rows) > 200:
         st.caption('Showing the first 200 runtime candidates in this run.')
-    selection = st.dataframe(events.drop(columns=['event_id']), hide_index=True,
+    selection = st.dataframe(events.drop(columns=['event_id', 'process_exec_id', 'inferred_root_exec_id']), hide_index=True,
                              on_select='rerun', selection_mode='single-row',
                              key=f'run-events-{trace_id}-{container_id}', width='stretch')
     if selection.selection.rows and selection.selection.rows[0] < len(events):

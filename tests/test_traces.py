@@ -55,6 +55,55 @@ class TraceTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
+    def test_root_inference_walks_execution_ids_and_preserves_unlinked_events(self):
+        capture = batch()
+        capture['resourceSpans'][0]['resource']['attributes'].append({
+            'key': 'process.executable.path', 'value': {'stringValue': '/agent'}})
+        self.file.write_text(json.dumps(capture) + '\n')
+        self.store.import_latest_traces()
+        self.store.sync_discovery(discovery(self.root / 'docker.json').path)
+        self.store.source.mkdir()
+        runtime = self.store.source / 'events.jsonl'
+
+        def execution(number, binary, pid, timestamp, parent=None):
+            row = event(number)
+            row['process'].update(binary=binary, pid=pid)
+            row['timestamp'] = timestamp
+            if parent:
+                row['parent'] = {'exec_id': parent}
+            return row
+
+        before = '2026-10-28T11:59:59Z'
+        during = '2026-10-28T12:00:00.001500Z'
+        records = [execution(1, '/agent', 10, before),
+                   execution(2, '/bin/sh', 20, during, 'ui-test:1'),
+                   execution(3, '/python', 20, during, 'ui-test:2'),
+                   execution(4, '/python', 30, during, 'missing')]
+        file_check = event(1, 'file')
+        file_check['timestamp'] = during
+        records.append(file_check)
+
+        def import_records():
+            runtime.write_text(''.join(json.dumps(row) + '\n' for row in records))
+            self.store.import_latest()
+
+        import_records()
+        root = capture['resourceSpans'][0]['scopeSpans'][0]['spans'][0]
+        args = (self.store, root['traceId'], 'a' * 64, 'test-host',
+                root['startTimeUnixNano'], root['endTimeUnixNano'])
+        columns, rows, _ = run_events(*args)
+        by_exec = dict(zip((r[columns.index('process_exec_id')] for r in rows),
+                           (r[columns.index('process_link')] for r in rows)))
+        self.assertEqual(by_exec, {'ui-test:1': 'Inferred agent process',
+                                   'ui-test:2': 'Observed descendant',
+                                   'ui-test:3': 'Observed descendant',
+                                   'ui-test:4': 'Container/time candidate'})
+
+        records.append(execution(5, '/agent', 50, before))
+        import_records()
+        self.assertEqual({r[columns.index('process_link')] for r in run_events(*args)[1]},
+                         {'Container/time candidate'})
+
     def test_late_trace_and_overlaps_preserve_runtime_candidates(self):
         self.store.source.mkdir()
         timestamp = '2026-10-28T12:00:00.001500Z'
