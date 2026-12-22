@@ -22,7 +22,7 @@ Shop. The collector observes the VM's Linux kernel, not macOS. See
 [the local development guide](docker-desktop.md) for verified kernel details
 and commands.
 
-The earlier [GCP VM setup](../archive/README.md) is archived. The Raspberry Pi
+The earlier [GCP VM setup](https://github.com/sohampachpande/container-runtime-visibility/blob/archive/gcp/archive/README.md) is archived. The Raspberry Pi
 5 remains an OOM demonstration host; its current kernel lacks BTF.
 
 ## Collection strategy

@@ -34,12 +34,12 @@ The demo Python service runs in a container with a 64 MiB memory limit. A 1 GiB 
 - Docker reports OOMKilled=true and exit code 137.
 - Docker reports an applied memory limit of 64 MiB.
 
-See [the debugging workflow](../archive/oom/debugging-workflow.md).
+See [the debugging workflow](https://github.com/sohampachpande/container-runtime-visibility/blob/archive/gcp/archive/oom/debugging-workflow.md).
 
 ## Milestone 2: Linux test environments
 
 The project was cloned to a Raspberry Pi 5, where Docker Compose reproduced and
-diagnosed the memory-constrained OOM kill. See [the Raspberry Pi setup](../archive/oom/linux-host-setup.md).
+diagnosed the memory-constrained OOM kill. See [the Raspberry Pi setup](https://github.com/sohampachpande/container-runtime-visibility/blob/archive/gcp/archive/oom/linux-host-setup.md).
 
 **Raspberry Pi status**
 
@@ -61,7 +61,7 @@ test host.
 3. The host uses cgroup v2 with the memory controller enabled.
 4. IAP SSH and passwordless sudo work.
 
-See [the Terraform lab setup](../archive/terraform/README.md).
+See [the Terraform lab setup](https://github.com/sohampachpande/container-runtime-visibility/blob/archive/gcp/archive/terraform/README.md).
 
 **Preflight result**
 
@@ -117,7 +117,7 @@ identity, but still does not export a raw cgroup field.
 
 **Docker attribution probe — verified on 2026-10-25**
 
-1. Built the Python Dockerfile (now `archive/oom/test-app/Dockerfile`, originally
+1. Built the Python Dockerfile (later archived as [`archive/oom/test-app/Dockerfile`](https://github.com/sohampachpande/container-runtime-visibility/blob/archive/gcp/archive/oom/test-app/Dockerfile), originally
    `demo-app/Dockerfile`) as `runtime-visibility-demo-app:m3`
    and started `demo-app-m3` with a 64 MiB limit and port 8080 bound to loopback.
    Docker Compose is unavailable on this VM, so the test used Docker directly.
@@ -139,7 +139,7 @@ identity, but still does not export a raw cgroup field.
 
 1. The default `compose.yaml` now selects `bkimminich/juice-shop:v20.3.0`,
    loopback port 3000, and a 384 MiB memory limit. The Python exercise remains
-   available separately through `archive/oom/compose.yaml` with its 64 MiB limit.
+   preserved on `archive/gcp` in [`archive/oom/compose.yaml`](https://github.com/sohampachpande/container-runtime-visibility/blob/archive/gcp/archive/oom/compose.yaml) with its 64 MiB limit.
 2. On the VM, stopped `demo-app-m3` and started `juice-shop-m3` using equivalent
    Docker CLI settings because Compose is not installed. HTTP `/` responded
    successfully, `OOMKilled=false`, and measured container memory was about
@@ -202,7 +202,7 @@ The root `compose.yaml` declares the three separate Tetragon, Vector, and
 Juice Shop containers, replacing the standalone Vector Compose definition.
 It retains the host log directory and external `vector-m4-data` checkpoints,
 and adds privileged host access for the pinned Tetragon image. The
-[Compose guide](../archive/docs/compose.md) documents the finalized setup and commands.
+[Compose guide](https://github.com/sohampachpande/container-runtime-visibility/blob/archive/gcp/archive/docs/compose.md) documents the finalized setup and commands.
 Installed Ubuntu's `docker-compose-v2` version
 `2.40.3+ds1-0ubuntu1~24.04.1`, validated the root file, and passed all four
 Vector tests through Compose. The three pinned containers are running, and
