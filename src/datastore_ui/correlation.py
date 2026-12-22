@@ -68,13 +68,16 @@ def run_events(store, trace_id, container_id, host, start_ns, end_ns):
                        WHEN event_type IN ('process_exec', 'process_exit') THEN 'process'
                        ELSE 'other' END) AS category,
                    normalized_event->'process'->>'binary' AS executable,
+                   CASE WHEN event_type = 'process_exit' THEN
+                       TRY_CAST(normalized_event->'tetragon'->'process_exit'->>'status' AS INTEGER)
+                   END AS exit_status,
                    normalized_event->'file'->>'path' AS file_path,
                    normalized_event->'network'->>'destination_ip' AS destination_ip,
                    normalized_event->'network'->>'destination_port' AS destination_port
             FROM candidates
         )
         SELECT e.event_id, (e.event_us - b.start_us) / 1000.0 AS offset_ms,
-               e.category, e.event_type, e.executable,
+               e.category, e.event_type, e.exit_status, e.executable,
                coalesce(e.file_path, e.destination_ip || ':' || e.destination_port) AS target,
                e.process_exec_id,
                (SELECT exec_id FROM root_execution) AS inferred_root_exec_id,

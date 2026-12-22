@@ -117,6 +117,82 @@ exit; use a named container without `--rm` and copy it out if needed. No host
 workspace is mounted into the agent. On native Linux omit `compose.desktop.yaml`
 and pass the same project/files to the verification command.
 
+### M7.5 document review
+
+With the agent image rebuilt and the collector stack running, start a named
+container so its report and dashboard selection remain available after exit.
+
+```sh
+docker compose -p runtime-visibility-desktop \
+  -f compose.yaml -f compose.desktop.yaml -f compose.agent.yaml \
+  --profile agent run --no-deps --name runtime-visibility-m75-document-review \
+  agent --model test --workflow document-review
+docker cp runtime-visibility-m75-document-review:/tmp/runtime-visibility-agent/document-review.json - | tar -xO
+```
+
+Use a fresh container name for each run. The fixed tools read the synthetic
+incident notes and write a count-only report. Import the latest data, then
+select the named container and the printed trace ID in **OTel / APM**. Look for
+`demo.workflow=document-review`, the `read_document` and `write_review` spans,
+and file permission checks on `incident.txt` and `document-review.json`. The
+agent runs both tools in its own process. OTLP delivery can produce a TCP
+attempt outside the run window, even though these tools perform local work.
+
+The Docker Desktop baseline produced a report with three lines and 30 words,
+and six spans including the two tool spans. All 13 normalized observations
+matched raw Tetragon records: two process lifecycle events, eight file read
+permission checks on the notes, two write permission checks on the report,
+and a TCP attempt to Vector's OTLP port. The dashboard run query returned
+all ten file checks under the inferred agent process. Six overlapped both
+tool spans, so individual attribution was ambiguous. The four remaining
+checks matched the report tool by timing. The report itself verified the
+completed write. The existing kernel hooks covered this workflow.
+
+### M7.5 local service lookup
+
+Rebuild the agent image, then run the fixed fixture lookup against the running
+stack. Use a fresh name for each retained container.
+
+```sh
+docker compose -p runtime-visibility-desktop \
+  -f compose.yaml -f compose.desktop.yaml -f compose.agent.yaml \
+  --profile agent run --no-deps --name runtime-service-lookup agent \
+  --model test --workflow service-lookup
+```
+
+Select the container after **Import latest**. The verified run produced five
+spans and one tool call. Tetragon captured two TCP attempts from agent Python
+to distinct endpoints. Docker container addresses identified the fixture on
+port 8080 and Vector OTLP/HTTP on port 4318. The fixture log independently
+confirmed a successful `GET /guide.txt` from the agent.
+
+**eBPF events** showed both endpoints as IP and port. **OTel / APM** associated
+the fixture attempt with `fetch_documentation` by timing. The Vector attempt
+occurred after the root span ended and was outside the run table. The existing
+TCP hook captured both attempts. Service names required a separate address
+lookup, which is a dashboard context gap for this workflow.
+
+### M7.5 controlled subprocess failure
+
+Rebuild the agent image and run the failure fixture against the running stack.
+Use a fresh container name on subsequent runs.
+
+```sh
+docker compose -p runtime-visibility-desktop \
+  -f compose.yaml -f compose.desktop.yaml -f compose.agent.yaml \
+  --profile agent run --no-deps --name runtime-subprocess-failure agent \
+  --model test --workflow subprocess-failure
+```
+
+The fixed Python child exits with status 23. The agent prints the trace ID and
+also exits with status 23. After importing telemetry, select the container and
+trace in **OTel / APM**. The verified run showed four spans, with **ERROR**
+on the tool, agent invocation, and root spans. The correlated runtime table
+showed the child execution and exit as observed descendants during the tool
+span. The raw Tetragon exit record contained status 23 and the agent's parent
+execution ID. The run table shows the numeric exit status directly beside the
+exit event. Other rows leave the status blank.
+
 ## Kernel coverage
 
 The image copies Python to `/opt/runtime-agent/python3.12` so the agent has an
