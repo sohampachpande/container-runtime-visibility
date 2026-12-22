@@ -19,7 +19,7 @@ from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import UsageLimits
 
 
-def build_agent(model, provider, workspace, docs_url):
+def build_agent(model, provider, workspace, docs_url, *, workflow='investigation'):
     workspace = Path(workspace)
 
     def read_document() -> str:
@@ -38,12 +38,36 @@ def build_agent(model, provider, workspace, docs_url):
                                 capture_output=True, text=True, check=True, timeout=10)
         return json.loads(result.stdout)
 
+    def write_review() -> dict:
+        """Write a count-only report for the synthetic incident notes."""
+        notes = read_document()
+        report = {'lines': len(notes.splitlines()), 'words': len(notes.split())}
+        (workspace / 'document-review.json').write_text(json.dumps(report) + '\n')
+        return report
+
+    def run_failing_analysis() -> None:
+        """Run the fixed failure fixture, which exits with status 23."""
+        subprocess.run(['/usr/local/bin/python3.12', '-c', 'raise SystemExit(23)'],
+                       check=True, timeout=10)
+
+    if workflow == 'document-review':
+        instructions = 'Read the incident notes and write a review report. Use each tool once.'
+        tools = [read_document, write_review]
+    elif workflow == 'service-lookup':
+        instructions = 'Fetch the local service documentation. Use the tool once.'
+        tools = [fetch_documentation]
+    elif workflow == 'subprocess-failure':
+        instructions = 'Run the analysis failure fixture once.'
+        tools = [run_failing_analysis]
+    else:
+        instructions = ('Inspect the incident notes, fetch the service documentation, '
+                        'run the analysis tool, and summarize the findings. Use each tool once.')
+        tools = [read_document, fetch_documentation, run_analysis]
+
     settings = InstrumentationSettings(tracer_provider=provider, include_content=False,
                                        include_binary_content=False)
     return Agent(model, name='workspace-assistant',
-                 instructions='Inspect the incident notes, fetch the service documentation, '
-                              'run the analysis tool, and summarize the findings. Use each tool once.',
-                 tools=[read_document, fetch_documentation, run_analysis],
+                 instructions=instructions, tools=tools,
                  capabilities=[Instrumentation(settings=settings)])
 
 
@@ -51,6 +75,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--model', default=os.environ.get('AGENT_MODEL', 'test'),
                         help='test is deterministic and makes no model API calls')
+    parser.add_argument('--workflow', choices=['investigation', 'document-review', 'service-lookup',
+                                              'subprocess-failure'],
+                        default='investigation')
     args = parser.parse_args()
     provider = TracerProvider(resource=Resource.create({
         'service.name': 'workspace-assistant',
@@ -62,19 +89,34 @@ def main():
     provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint, timeout=5)))
     model = TestModel(custom_output_text='Deterministic test completed; no LLM was called.') if args.model == 'test' else args.model
     agent = build_agent(model, provider, '/tmp/runtime-visibility-agent',
-                        os.environ.get('AGENT_DOCS_URL', 'http://agent-docs:8080/guide.txt'))
+                        os.environ.get('AGENT_DOCS_URL', 'http://agent-docs:8080/guide.txt'),
+                        workflow=args.workflow)
     run_id = uuid.uuid4().hex
+    task = {
+        'investigation': 'Investigate the example incident and prepare a report.',
+        'document-review': 'Review the synthetic incident notes and write a local report.',
+        'service-lookup': 'Look up the example service guide.',
+        'subprocess-failure': 'Run the controlled analysis failure.',
+    }[args.workflow]
     try:
         with provider.get_tracer('runtime-visibility-demo').start_as_current_span(
-                'workspace-investigation', attributes={'demo.run_id': run_id, 'demo.mode': args.model}) as span:
-            result = agent.run_sync('Investigate the example incident and prepare a report.',
+                'workspace-investigation', attributes={'demo.run_id': run_id, 'demo.mode': args.model,
+                                                       'demo.workflow': args.workflow}) as span:
+            result = agent.run_sync(task,
                                     usage_limits=UsageLimits(request_limit=5, tool_calls_limit=3))
             summary = {'run_id': run_id, 'trace_id': format(span.get_span_context().trace_id, '032x'),
-                       'mode': args.model, 'output': result.output,
+                       'mode': args.model, 'workflow': args.workflow, 'output': result.output,
                        'container_hostname': socket.gethostname(), 'namespace_pid': os.getpid()}
         if not provider.force_flush(timeout_millis=10000):
             raise RuntimeError('Trace exporter flush timed out')
         print(json.dumps(summary))
+    except subprocess.CalledProcessError as error:
+        if args.workflow != 'subprocess-failure' or error.returncode != 23:
+            raise
+        print(json.dumps({'run_id': run_id, 'trace_id': format(span.get_span_context().trace_id, '032x'),
+                          'workflow': args.workflow, 'child_exit_status': error.returncode,
+                          'container_hostname': socket.gethostname()}))
+        raise SystemExit(error.returncode)
     finally:
         provider.shutdown()
 

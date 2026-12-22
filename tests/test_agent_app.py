@@ -12,6 +12,33 @@ import unittest
 
 @unittest.skipUnless(importlib.util.find_spec('pydantic_ai'), 'Run in the agent image with its requirements')
 class AgentAppTests(unittest.TestCase):
+    def test_document_review_uses_local_tools_and_emits_no_content(self):
+        from agent_app.main import build_agent
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+        from pydantic_ai.models.test import TestModel
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            private = 'NONPUBLIC-DEMO-CONTENT'
+            (root / 'incident.txt').write_text(private + '\nsecond line\n')
+            exporter = InMemorySpanExporter()
+            provider = TracerProvider()
+            provider.add_span_processor(SimpleSpanProcessor(exporter))
+            try:
+                agent = build_agent(TestModel(), provider, root, None, workflow='document-review')
+                agent.run_sync('Review the notes and write a report.')
+                self.assertEqual(json.loads((root / 'document-review.json').read_text()),
+                                 {'lines': 2, 'words': 3})
+                spans = exporter.get_finished_spans()
+                tools = [span.attributes['gen_ai.tool.name'] for span in spans
+                         if 'gen_ai.tool.name' in span.attributes]
+                self.assertCountEqual(tools, ['read_document', 'write_review'])
+                self.assertNotIn(private, json.dumps([dict(span.attributes) for span in spans]))
+            finally:
+                provider.shutdown()
+
     def test_three_tools_emit_one_trace_without_content(self):
         from agent_app.main import build_agent
         from opentelemetry.sdk.trace import TracerProvider

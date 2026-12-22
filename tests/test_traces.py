@@ -82,6 +82,10 @@ class TraceTests(unittest.TestCase):
         file_check = event(1, 'file')
         file_check['timestamp'] = during
         records.append(file_check)
+        child_exit = execution(3, '/python', 20, '2026-10-28T12:00:00.002500Z', 'ui-test:2')
+        child_exit['event_type'] = 'process_exit'
+        child_exit['tetragon'] = {'process_exit': {'status': 23}}
+        records.append(child_exit)
 
         def import_records():
             runtime.write_text(''.join(json.dumps(row) + '\n' for row in records))
@@ -92,6 +96,9 @@ class TraceTests(unittest.TestCase):
         args = (self.store, root['traceId'], 'a' * 64, 'test-host',
                 root['startTimeUnixNano'], root['endTimeUnixNano'])
         columns, rows, _ = run_events(*args)
+        self.assertEqual([(row[columns.index('event_type')], row[columns.index('exit_status')])
+                          for row in rows if row[columns.index('exit_status')] is not None],
+                         [('process_exit', 23)])
         by_exec = dict(zip((r[columns.index('process_exec_id')] for r in rows),
                            (r[columns.index('process_link')] for r in rows)))
         self.assertEqual(by_exec, {'ui-test:1': 'Inferred agent process',

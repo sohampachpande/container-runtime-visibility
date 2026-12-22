@@ -25,6 +25,7 @@ def render_runtime(store, trace_id, roots):
         st.info('No imported runtime events match this container and run window.')
         return
     events = pd.DataFrame(rows[:200], columns=columns)
+    events['exit_status'] = events['exit_status'].astype('Int64')
     root_id = events['inferred_root_exec_id'].iloc[0]
     if root_id:
         st.caption(f'Inferred root execution ID: {root_id}')
@@ -33,6 +34,7 @@ def render_runtime(store, trace_id, roots):
     if len(rows) > 200:
         st.caption('Showing the first 200 runtime candidates in this run.')
     selection = st.dataframe(events.drop(columns=['event_id', 'process_exec_id', 'inferred_root_exec_id']), hide_index=True,
+                             column_config={'exit_status': st.column_config.NumberColumn('Exit status', format='%d')},
                              on_select='rerun', selection_mode='single-row',
                              key=f'run-events-{trace_id}-{container_id}', width='stretch')
     if selection.selection.rows and selection.selection.rows[0] < len(events):
