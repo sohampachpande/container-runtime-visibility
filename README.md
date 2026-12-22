@@ -97,7 +97,7 @@ running Compose. Recreate Tetragon and verify actual events using
 Docker discovery does not constrain collection. A matching executable and loaded
 policy alone do not establish complete coverage.
 
-The earlier OOM exercise is preserved in [archive/oom](archive/oom/debugging-workflow.md).
+The earlier OOM exercise is preserved in [archive/oom](https://github.com/sohampachpande/container-runtime-visibility/blob/archive/gcp/archive/oom/debugging-workflow.md).
 
 ## Copyright
 
