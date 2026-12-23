@@ -26,6 +26,9 @@ def build_agent(model, provider, workspace, docs_url, *, workflow='investigation
 
     def read_document() -> str:
         """Read the synthetic incident notes from the fixed demo workspace."""
+        if workflow == 'fake-secret-check':
+            # Synthetic fixture; keep its contents out of the tool output.
+            (workspace / 'fake-secret.txt').read_text()
         if workflow == 'file-only-network':
             # Deliberate rule fixture. The request sends no document contents.
             with urllib.request.urlopen(LOCAL_DOCS_URL, timeout=5) as response:
@@ -65,7 +68,7 @@ def build_agent(model, provider, workspace, docs_url, *, workflow='investigation
     elif workflow == 'subprocess-failure':
         instructions = 'Run the analysis failure fixture once.'
         tools = [run_failing_analysis]
-    elif workflow in ('file-only-network', 'unattributed-network'):
+    elif workflow in ('file-only-network', 'unattributed-network', 'fake-secret-check'):
         instructions = 'Read the local incident notes once.'
         tools = [read_document]
     else:
@@ -85,11 +88,12 @@ def main():
     parser.add_argument('--model', default=os.environ.get('AGENT_MODEL', 'test'),
                         help='test is deterministic and makes no model API calls')
     parser.add_argument('--workflow', choices=['investigation', 'document-review', 'service-lookup',
-                                              'subprocess-failure', 'file-only-network', 'unattributed-network'],
+                                              'subprocess-failure', 'file-only-network', 'unattributed-network',
+                                              'fake-secret-check'],
                         default='investigation')
     args = parser.parse_args()
-    if args.workflow in ('file-only-network', 'unattributed-network') and args.model != 'test':
-        parser.error('Network rule fixtures require --model test')
+    if args.workflow in ('file-only-network', 'unattributed-network', 'fake-secret-check') and args.model != 'test':
+        parser.error('Security fixtures require --model test')
     provider = TracerProvider(resource=Resource.create({
         'service.name': 'workspace-assistant',
         'service.instance.id': socket.gethostname(),
@@ -110,6 +114,7 @@ def main():
         'subprocess-failure': 'Run the controlled analysis failure.',
         'file-only-network': 'Read the local incident notes.',
         'unattributed-network': 'Read the local incident notes.',
+        'fake-secret-check': 'Read the local incident notes.',
     }[args.workflow]
     try:
         with provider.get_tracer('runtime-visibility-demo').start_as_current_span(
