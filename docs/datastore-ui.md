@@ -63,16 +63,20 @@ Process arguments, file paths, and original events can contain sensitive data.
   Removed instances stay in discovery history for attribution and can be
   investigated with SQL. Without a project setting, **All containers** and
   **Unattributed evidence** expose broader or unmatched evidence. Explore has
-  separate **eBPF events** and **OTel / APM** tabs.
-  Both share container/time filters; the category filter affects only eBPF events.
+  **eBPF Runtime Events**, **APM**, and **Investigation** tabs. All three share the container
+  and time filters. **APM** and **Investigation** share the trace selector, and the
+  category filter affects only **eBPF Runtime Events**.
   Time windows are relative to the latest imported event or span for that
   container, so old captures stay useful. Discovery health refreshes every
   10 seconds; choose Import latest to refresh evidence. Times are UTC.
-- **OTel / APM** lists up to 100 traces and 200 spans per selected trace, with
+- **APM** lists up to 100 traces and 200 spans per selected trace, with
   duration, tool/model request counts, errors, waterfall, and original JSON.
   Simulated model requests are labeled. Span attribution requires an unambiguous
   Docker identity; container co-location does not prove span-to-kernel causality.
   See [the agent demo](agent-demo.md#container-investigation-dashboard).
+- **Investigation** provides editable SQL over `correlated_events` for the selected
+  trace. The starter query looks for TCP attempts during file-only tools. The
+  table and row count reflect the submitted query.
 - Category counts, an event timeline, and top TCP destinations summarize the
   selection. The timeline shows at most 500 time/category groups; the table
   shows the latest 200 matching file/network/other events. The process table

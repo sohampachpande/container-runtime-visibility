@@ -55,7 +55,7 @@ class DashboardTests(unittest.TestCase):
                 # Cached mapping remains available while discovery is absent.
                 self.assertEqual(app.metric[0].value, '1')
 
-    def test_container_selector_scopes_both_runtime_and_otel(self):
+    def test_container_and_trace_selection_scope_explore_tabs(self):
         from streamlit.testing.v1 import AppTest
         from test_traces import batch, discovery
 
@@ -97,14 +97,27 @@ class DashboardTests(unittest.TestCase):
                 app = AppTest.from_file('src/datastore_ui/app.py', default_timeout=15).run()
                 next(button for button in app.button if button.label == 'Import latest').click().run()
                 self.assertEqual(len(app.exception), 0)
+                self.assertEqual([tab.label for tab in app.tabs], ['eBPF Runtime Events', 'APM', 'Investigation'])
+                self.assertEqual([heading.value for heading in app.tabs[1].get('subheader')],
+                                 ['Trace waterfall'])
+                self.assertEqual([heading.value for heading in app.tabs[2].get('subheader')],
+                                 ['Query correlated events'])
                 metrics = {metric.label: metric.value for metric in app.metric}
                 self.assertEqual(metrics['Spans'], '2')
                 self.assertEqual(metrics['Process'], '1')
                 self.assertEqual(metrics['File'], '1')
                 span_table = next(table.value for table in app.dataframe if 'name' in table.value.columns)
                 self.assertNotIn('foreign-container-span', span_table['name'].tolist())
-                runtime = next(table.value for table in app.dataframe if 'association' in table.value.columns)
-                self.assertEqual(sorted(runtime['category'].tolist()), ['file', 'process'])
+                self.assertIn('FROM correlated_events', app.text_area[0].value)
+                self.assertTrue(next(table.value for table in app.dataframe
+                                     if 'tool_name' in table.value.columns).empty)
+                app.text_area[0].set_value('WITH scoped AS (SELECT * FROM correlated_events) SELECT count(*) AS events_in_run FROM scoped;')
+                next(button for button in app.button if button.label == 'Run query').click().run()
+                self.assertEqual(len(app.exception), 0)
+                result = next(table.value for table in app.dataframe if 'events_in_run' in table.value.columns)
+                self.assertEqual(result['events_in_run'].tolist(), [2])
+                self.assertIn('1 rows shown', [caption.value for caption in app.caption])
+                self.assertNotIn('Findings', metrics)
                 self.assertTrue(any('Deterministic demo' in info.value for info in app.info))
                 self.assertEqual(next(select for select in app.selectbox if select.label == 'Trace').value, '1' * 32)
                 next(select for select in app.selectbox if select.label == 'Container').set_value('b' * 64).run()

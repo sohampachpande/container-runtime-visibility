@@ -1,9 +1,15 @@
 """Find runtime candidates for a selected Docker agent run."""
 
 
-def run_events(store, trace_id, container_id, host, start_ns, end_ns):
+def run_events(store, trace_id, container_id, host, start_ns, end_ns, *, select=None):
     # Runtime timestamps in DuckDB have microsecond precision.
     start_us, end_us = start_ns // 1000, end_ns // 1000
+    # The outer SELECT lets the editor use its own WITH clause.
+    output = '''SELECT event_id, offset_ms, category, event_type, exit_status, executable, target,
+                       process_exec_id, inferred_root_exec_id, process_link, association
+                FROM correlated_events ORDER BY event_time, event_id LIMIT 201'''
+    if select is not None:
+        output = 'SELECT * FROM (\n' + select.strip().removesuffix(';') + '\n) AS investigation_output'
     return store.query('''
         WITH RECURSIVE bounds AS (
             SELECT ?::VARCHAR AS trace_id, ?::VARCHAR AS container_id,
@@ -59,9 +65,10 @@ def run_events(store, trace_id, container_id, host, start_ns, end_ns):
         ), candidates AS MATERIALIZED (
             SELECT event_id, event_time, event_type, process_exec_id, normalized_event
             FROM events
-            WHERE host_name = ? AND event_time BETWEEN make_timestamptz(?) AND make_timestamptz(?)
+            CROSS JOIN bounds b
+            WHERE events.host_name = b.host_name
+              AND event_time BETWEEN make_timestamptz(b.start_us) AND make_timestamptz(b.end_us)
               AND container_id_prefix IN (SELECT container_id_prefix FROM prefixes)
-            ORDER BY event_time, event_id LIMIT 201
         ), details AS (
             SELECT event_id, event_time, event_type, process_exec_id, epoch_us(event_time) AS event_us,
                    coalesce(normalized_event->>'category', CASE
@@ -71,13 +78,24 @@ def run_events(store, trace_id, container_id, host, start_ns, end_ns):
                    CASE WHEN event_type = 'process_exit' THEN
                        TRY_CAST(normalized_event->'tetragon'->'process_exit'->>'status' AS INTEGER)
                    END AS exit_status,
+                   normalized_event->'network'->>'observation' AS network_observation,
+                   normalized_event->'network'->>'protocol' AS network_protocol,
                    normalized_event->'file'->>'path' AS file_path,
+                   TRY_CAST(normalized_event->'file'->>'permission_mask' AS INTEGER) AS permission_mask,
+                   TRY_CAST(normalized_event->'file'->>'permission_result' AS INTEGER) AS permission_result,
                    normalized_event->'network'->>'destination_ip' AS destination_ip,
                    normalized_event->'network'->>'destination_port' AS destination_port
             FROM candidates
-        )
-        SELECT e.event_id, (e.event_us - b.start_us) / 1000.0 AS offset_ms,
-               e.category, e.event_type, e.exit_status, e.executable,
+        ), correlated_events AS (
+        SELECT e.event_id, b.trace_id, e.event_time,
+               (e.event_us - b.start_us) / 1000.0 AS offset_ms,
+               e.category, e.event_type,
+               CASE WHEN e.network_observation = 'connect_attempt' AND e.network_protocol = 'IPPROTO_TCP'
+                    THEN 'tcp_connect_attempt'
+                    WHEN e.category = 'file' THEN 'file_permission_check'
+                    ELSE e.event_type END AS event_kind,
+               e.exit_status, e.executable, e.file_path, e.permission_mask, e.permission_result,
+               e.destination_ip, e.destination_port,
                coalesce(e.file_path, e.destination_ip || ':' || e.destination_port) AS target,
                e.process_exec_id,
                (SELECT exec_id FROM root_execution) AS inferred_root_exec_id,
@@ -87,10 +105,15 @@ def run_events(store, trace_id, container_id, host, start_ns, end_ns):
                CASE WHEN other_runs.matches > 0 THEN 'Ambiguous: overlapping observed runs'
                     WHEN tools.matches > 1 THEN 'Ambiguous: overlapping tool spans'
                     WHEN tools.matches = 1 THEN 'Same container, during ' || tools.tool
-                    ELSE 'Same container, during run' END AS association
+                    ELSE 'Same container, during run' END AS association,
+               CASE WHEN tools.matches = 1 THEN tools.span_id END AS span_id,
+               CASE WHEN tools.matches = 1 THEN tools.tool END AS tool_name,
+               CASE WHEN tools.matches = 1 THEN tools.service_name END AS service_name,
+               tools.matches AS tool_span_matches, other_runs.matches AS overlapping_runs
         FROM details e CROSS JOIN bounds b
         LEFT JOIN LATERAL (
-            SELECT count(*) AS matches, min(s.tool_name) AS tool
+            SELECT count(*) AS matches, min(s.tool_name) AS tool,
+                   min(s.span_id) AS span_id, min(s.service_name) AS service_name
             FROM agent_spans s
             WHERE s.trace_id = b.trace_id AND s.tool_name IS NOT NULL
               AND s.discovered_container_id = b.container_id AND s.host_name = b.host_name
@@ -103,5 +126,5 @@ def run_events(store, trace_id, container_id, host, start_ns, end_ns):
               AND s.discovered_container_id = b.container_id AND s.host_name = b.host_name
               AND e.event_us BETWEEN s.start_ns // 1000 AND s.end_ns // 1000
         ) other_runs ON true
-        ORDER BY e.event_time, e.event_id
-        ''', [trace_id, container_id, host, start_us, end_us, host, start_us, end_us])
+        )
+        ''' + output, [trace_id, container_id, host, start_us, end_us])

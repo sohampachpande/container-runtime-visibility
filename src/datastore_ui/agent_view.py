@@ -4,47 +4,55 @@ import datetime
 import json
 
 import altair as alt
+import duckdb
 import pandas as pd
 import streamlit as st
 
 from src.datastore_ui.correlation import run_events
 
 
-def render_runtime(store, trace_id, roots):
-    st.subheader('Runtime events during this run')
+FILE_ONLY_NETWORK_SQL = """SELECT offset_ms, tool_name, target, process_link, event_id
+FROM correlated_events
+WHERE event_kind = 'tcp_connect_attempt'
+  AND service_name = 'workspace-assistant'
+  AND tool_name IN ('read_document', 'write_review')
+  AND tool_span_matches = 1
+  AND overlapping_runs = 0
+  AND process_link IN ('Inferred agent process', 'Observed descendant')
+ORDER BY offset_ms, event_id;"""
+
+
+def render_investigation(store, trace_id, roots):
     if len(roots) != 1:
-        st.info('Runtime correlation needs one root span in this selection.')
+        st.info('Investigation needs one root span in this selection.')
         return
     container_id, host, start_ns, end_ns = roots[0]
     if not container_id or not host:
-        st.info('Runtime correlation needs an unambiguous Docker container identity.')
+        st.info('Investigation needs an unambiguous Docker container identity.')
         return
-    columns, rows, _ = run_events(store, trace_id, container_id, host, start_ns, end_ns)
-    st.caption('Process links use a unique executable match within the container at run start, then recorded parent execution IDs. Tool associations use timing.')
-    if not rows:
-        st.info('No imported runtime events match this container and run window.')
+
+    st.subheader('Query correlated events')
+    st.caption('correlated_events contains runtime evidence within the selected trace window. '
+               'The starter query looks for TCP attempts during file-only tools.')
+    query_key = f'investigation-submitted-sql-{trace_id}'
+    with st.form(f'investigation-form-{trace_id}'):
+        sql = st.text_area('SQL', value=FILE_ONLY_NETWORK_SQL, height=250)
+        submitted = st.form_submit_button('Run query')
+    if submitted:
+        st.session_state[query_key] = sql
+    query = st.session_state.get(query_key, FILE_ONLY_NETWORK_SQL)
+    try:
+        columns, rows, truncated = run_events(store, trace_id, container_id, host, start_ns, end_ns,
+                                             select=query)
+    except (ValueError, duckdb.Error) as error:
+        st.error(f'Query failed: {error}')
         return
-    events = pd.DataFrame(rows[:200], columns=columns)
-    events['exit_status'] = events['exit_status'].astype('Int64')
-    root_id = events['inferred_root_exec_id'].iloc[0]
-    if root_id:
-        st.caption(f'Inferred root execution ID: {root_id}')
-    else:
-        st.caption('No unique root execution inferred. Events remain container/time candidates.')
-    if len(rows) > 200:
-        st.caption('Showing the first 200 runtime candidates in this run.')
-    selection = st.dataframe(events.drop(columns=['event_id', 'process_exec_id', 'inferred_root_exec_id']), hide_index=True,
-                             column_config={'exit_status': st.column_config.NumberColumn('Exit status', format='%d')},
-                             on_select='rerun', selection_mode='single-row',
-                             key=f'run-events-{trace_id}-{container_id}', width='stretch')
-    if selection.selection.rows and selection.selection.rows[0] < len(events):
-        event_id = events.iloc[selection.selection.rows[0]]['event_id']
-        detail = store.query('SELECT normalized_event FROM events WHERE event_id = ?', [event_id])[1]
-        if detail:
-            st.json(json.loads(detail[0][0]))
+
+    st.dataframe(pd.DataFrame(rows, columns=columns), hide_index=True, width='stretch')
+    st.caption(f'{len(rows):,} rows shown' + (' · Limited to 500 rows' if truncated else ''))
 
 
-def render(store, where, parameters):
+def select_trace(store, where, parameters):
     columns, rows, _ = store.query('''SELECT trace_id, min(start_ns) AS started_ns,
         max(end_ns) AS ended_ns, count(*) AS spans, max(run_id) AS run_id,
         max(mode) AS mode, max(service_name) AS service_name
@@ -52,8 +60,7 @@ def render(store, where, parameters):
         ' GROUP BY trace_id ORDER BY started_ns DESC LIMIT 100', parameters)
     traces = pd.DataFrame(rows, columns=columns)
     if traces.empty:
-        st.info('No imported OTel traces for this container and time window. Run the agent, then choose Import latest.')
-        return
+        return None
     choices = traces.set_index('trace_id').to_dict('index')
 
     def label(identity):
@@ -67,6 +74,10 @@ def render(store, where, parameters):
     selected_parameters = [*parameters, selected]
     roots = store.query('''SELECT discovered_container_id, host_name, start_ns, end_ns
         FROM agent_spans''' + selected_where + ' AND parent_span_id IS NULL LIMIT 2', selected_parameters)[1]
+    return selected, trace, selected_where, selected_parameters, roots
+
+
+def render_apm(store, selected, trace, selected_where, selected_parameters, roots):
     origin_ns = roots[0][2] if len(roots) == 1 else trace['started_ns']
     if trace['mode'] == 'test':
         st.info('Deterministic demo: the application reports test mode. Model spans are simulated; no LLM was called.')
@@ -105,4 +116,3 @@ def render(store, where, parameters):
                                format_func=lambda value: spans.loc[spans['span_id'] == value, 'label'].iloc[0])
         original = store.query('SELECT original FROM spans WHERE trace_id = ? AND span_id = ?', [selected, span_id])[1][0][0]
         st.json(json.loads(original))
-    render_runtime(store, selected, roots)

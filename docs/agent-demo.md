@@ -52,12 +52,11 @@ lossy UTF-8 replacement. Trace files are normalized JSON, not original protobuf
 wire bytes. Do not send these files through the Tetragon-only importer. OTLP
 batches can be retried; the dashboard deduplicates on trace/span IDs.
 
-In **OTel / APM**, select a trace to see **Runtime events during this run**.
-The table uses the selected root span's time window and an unambiguous Docker
-container match. Its offsets share the waterfall's origin. Select a row to see
-the original evidence. A candidate can overlap one tool, multiple tools, or
-another observed run. Startup and exporter activity outside the root window
-remain in the eBPF tab. Import again to include late arrivals.
+Select a trace, then open **Investigation** to query `correlated_events`.
+It uses the root span's time window and an unambiguous Docker container match.
+Offsets share the waterfall's origin. Startup and exporter activity outside the
+root window remains in **eBPF Runtime Events**. Import again to include late
+arrivals.
 
 DuckDB infers the root execution when exactly one captured execution in that
 container matches the root span's executable and could still be active at run
@@ -132,9 +131,10 @@ docker cp runtime-visibility-m75-document-review:/tmp/runtime-visibility-agent/d
 
 Use a fresh container name for each run. The fixed tools read the synthetic
 incident notes and write a count-only report. Import the latest data, then
-select the named container and the printed trace ID in **OTel / APM**. Look for
-`demo.workflow=document-review`, the `read_document` and `write_review` spans,
-and file permission checks on `incident.txt` and `document-review.json`. The
+select the named container and the printed trace ID, then open **APM**. Look for
+`demo.workflow=document-review` and the `read_document` and `write_review` spans.
+In **Investigation**, look for file permission checks on `incident.txt` and
+`document-review.json`. The
 agent runs both tools in its own process. OTLP delivery can produce a TCP
 attempt outside the run window, even though these tools perform local work.
 
@@ -166,9 +166,9 @@ to distinct endpoints. Docker container addresses identified the fixture on
 port 8080 and Vector OTLP/HTTP on port 4318. The fixture log independently
 confirmed a successful `GET /guide.txt` from the agent.
 
-**eBPF events** showed both endpoints as IP and port. **OTel / APM** associated
+**eBPF Runtime Events** showed both endpoints as IP and port. **Investigation** associated
 the fixture attempt with `fetch_documentation` by timing. The Vector attempt
-occurred after the root span ended and was outside the run table. The existing
+occurred after the root span ended and was outside the anomaly query window. The existing
 TCP hook captured both attempts. Service names required a separate address
 lookup, which is a dashboard context gap for this workflow.
 
@@ -186,12 +186,68 @@ docker compose -p runtime-visibility-desktop \
 
 The fixed Python child exits with status 23. The agent prints the trace ID and
 also exits with status 23. After importing telemetry, select the container and
-trace in **OTel / APM**. The verified run showed four spans, with **ERROR**
-on the tool, agent invocation, and root spans. The correlated runtime table
-showed the child execution and exit as observed descendants during the tool
-span. The raw Tetragon exit record contained status 23 and the agent's parent
-execution ID. The run table shows the numeric exit status directly beside the
-exit event. Other rows leave the status blank.
+trace, then open **APM**. The verified run showed four spans, with **ERROR**
+on the tool, agent invocation, and root spans. Open **eBPF Runtime Events** to
+inspect the child process lifecycle and exit status 23. The original Tetragon
+record contains the parent execution ID.
+
+### M8 file-only tool network rule
+
+Build the agent and dashboard images, then run the three workflows against the
+Desktop stack. Use a new suffix on subsequent runs to keep each demo selectable.
+
+```sh
+demo_tag=$(date +%H%M%S)
+for workflow in service-lookup file-only-network unattributed-network; do
+  docker compose -p runtime-visibility-desktop \
+    -f compose.yaml -f compose.desktop.yaml -f compose.agent.yaml \
+    --profile agent run -T --no-deps --name "m8-$workflow-$demo_tag" \
+    agent --model test --workflow "$workflow"
+done
+```
+
+Choose **Import latest**, select each container and its trace, then inspect
+**Investigation**. The starter SQL selects TCP attempts from the agent or its
+descendants during exactly one file-only tool span for `workspace-assistant`,
+with no overlapping observed run.
+
+| Workflow | Starter query output |
+| --- | --- |
+| `service-lookup` | No rows. `fetch_documentation` is outside the tool filter. |
+| `file-only-network` | The fixture attempt during `read_document`. |
+| `unattributed-network` | No rows. The attempt happened outside a tool span. |
+
+To inspect all TCP attempts and compare their attribution, run:
+
+```sql
+SELECT offset_ms, target, tool_name, tool_span_matches, overlapping_runs, process_link
+FROM correlated_events
+WHERE event_kind = 'tcp_connect_attempt'
+ORDER BY offset_ms, event_id;
+```
+
+To look for file permission checks during a network-only tool, change the event
+and tool filters while keeping the same attribution conditions:
+
+```sql
+SELECT offset_ms, tool_name, file_path, permission_mask, permission_result, event_id
+FROM correlated_events
+WHERE event_kind = 'file_permission_check'
+  AND service_name = 'workspace-assistant'
+  AND tool_name = 'fetch_documentation'
+  AND tool_span_matches = 1
+  AND overlapping_runs = 0
+  AND process_link IN ('Inferred agent process', 'Observed descendant')
+ORDER BY offset_ms, event_id;
+```
+
+Use this expectation for tools that should avoid local files. The existing
+`run_analysis` tool legitimately uses both files and the network. A matching
+row records a permission check, and its result is the kernel hook's decision.
+
+The last two workflows are test-only fixtures that make a fixed local request
+without sending document contents. The SQL result includes supporting event
+IDs when projected. Use **eBPF Runtime Events** to inspect the runtime capture.
 
 ## Kernel coverage
 
@@ -301,17 +357,18 @@ docker compose -p runtime-visibility-desktop \
 ```
 
 Open [the dashboard](http://127.0.0.1:8501), choose **Import latest**, then select
-the demo container under **Container**. The selector and both Explore tabs
+the demo container under **Container**. The selector and all Explore tabs
 are scoped to the configured Compose project (the UI stack’s project by
 default); unrelated projects and unknown identities are omitted. Discovery
 remains daemon-wide. Completed runs retained in Docker appear in the selector.
 Set `MONITORED_COMPOSE_SERVICE=agent` to list just the agent service.
-**eBPF events** shows process lifecycles,
-file-permission checks, TCP attempts, and original records. **OTel / APM** shows
-a trace selector, span timing waterfall, tool/model request counts, span errors,
-and original span/resource/scope JSON. TestModel requests are explicitly labeled
-simulated. The shared container and time filters apply to both tabs; the category
-filter applies only to eBPF events. Imports are manual, not a live tail.
+**eBPF Runtime Events** shows process lifecycles, file-permission checks, TCP attempts,
+and original records. **APM** shows the selected trace’s waterfall, tool and model
+request counts, span errors, and original span/resource/scope JSON. TestModel
+requests are labeled simulated. **Investigation** shows the selected trace’s
+editable SQL and results over correlated evidence. All three tabs share container
+and time filters. The category filter applies only to **eBPF Runtime Events**. Use
+**Import latest** to refresh the evidence.
 
 Attribution uses an unambiguous Docker ID/prefix from the span resource's
 `container.id` or `service.instance.id`. Non-container instance names, missing
