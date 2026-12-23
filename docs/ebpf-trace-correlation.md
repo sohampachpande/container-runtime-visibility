@@ -49,11 +49,17 @@ replacing an earlier one. Namespace PID matching is deferred.
    consistent parent for the child in the scoped execution records. In the demo,
    the shell and analysis Python share a host PID across `exec` and have
    distinct execution IDs. Missing parent links leave that branch unresolved.
-4. **Show the basis in the UI.** Runtime rows are labeled **Inferred agent
-   process**, **Observed descendant**, or **Container/time candidate**. The
-   tool association uses span timing and flags observed overlaps. Selecting
-   an event opens the original evidence. Import again to include late
-   telemetry. The runtime table shows up to 200 candidates.
+4. **Expose the basis in Lab.** SQL queries over `correlated_events` can show
+   **Inferred agent process**, **Observed descendant**, or **Container/time
+   candidate**, together with tool-span and overlapping-run counts. Tool
+   association uses span timing. Include `event_id` to locate the original
+   runtime record in **eBPF Runtime Events** or SQL. Import again to include
+   late telemetry. Lab displays up to 500 query rows.
+
+Lab includes a template showing the root and ancestry SQL. Its selected-trace
+lookup uses `correlated_events`, so it returns no rows when the run has no
+correlated events. Saved investigations contain a query, trace ID, and result
+snapshot. Rerun a query after importing new evidence to refresh its result.
 
 A file permission check records a permission decision. A TCP attempt records
 an attempt to connect. An ancestry link identifies a recorded process

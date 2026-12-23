@@ -81,6 +81,7 @@ Process arguments, file paths, and original events can contain sensitive data.
   its own draft while the browser session is active. The table and row count
   reflect the submitted query. Save a named query with its current result snapshot
   and trace ID in the datastore volume. Saved queries can be loaded into the editor.
+  Snapshots contain at most 500 rows and remain separate from telemetry retention.
 - Category counts, an event timeline, and top TCP destinations summarize the
   selection. The timeline shows at most 500 time/category groups; the table
   shows the latest 200 matching file/network/other events. The process table

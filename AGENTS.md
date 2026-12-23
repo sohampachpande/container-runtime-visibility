@@ -73,23 +73,22 @@ output before promising fields or coverage.
 - `compose.yaml`: Tetragon, Vector and optional datastore UI.
 - `compose.desktop.yaml`: Docker Desktop Linux VM overrides.
 - `compose.demo.yaml`: optional OWASP Juice Shop workload.
-- `compose.agent.yaml`, `agent_app/`: Pydantic AI tools and OTLP trace-export demo.
+- `compose.agent.yaml`, `demo/agent_app/`: Pydantic AI tools and OTLP trace-export demo.
 - `scripts/verify-agent.py`: deterministic trace-ID and descendant-coverage acceptance.
-- `collector/tetragon/`: collector configuration and tracing policies.
-- `collector/vector/vector.toml`: normalization, filters, routing and Vector tests.
-- `discovery/`: Docker-native metadata inventory/events and persistent history.
+- `config/tetragon/`: collector configuration and tracing policies.
+- `config/vector/vector.toml`: normalization, filters, routing and Vector tests.
+- `src/discovery/`: Docker-native metadata inventory/events and persistent history.
 - `scripts/verify-discovery.py`: disposable replica/replacement/outage acceptance.
 - `scripts/select-workload.py`: legacy single-container selection (unused by current Compose).
 - `scripts/verify-pipeline.py`: Desktop/demo process-pipeline acceptance probe.
 - `scripts/probe-security-events.js`: demo file/network probe.
-- `scripts/ingest_events.py`, `datastore_ui/`, `queries/`: storage and UI.
+- `src/ingestion/`, `src/datastore_ui/`, `docs/queries/`: storage, UI and queries.
 - `tests/`: Python ingestion and dashboard tests.
 - `docs/design.md`, `docs/milestone.md`: decisions, milestone scope and evidence.
 - `docs/docker-desktop.md`, `docs/security-events.md`, `docs/process-noise.md`:
   setup, event coverage and workload-selection limitations.
 - `docs/datastore.md`, `docs/datastore-ingestion.md`, `docs/datastore-ui.md`:
   storage architecture, ingestion and UI.
-- `plans/milestone-5-datastore-plan.md`: prior implementation and acceptance gates.
 - `archive/oom/`, `archive/terraform/`, `archive/docs/`: historical exercise,
   GCP provisioning and older documentation.
 
@@ -104,7 +103,7 @@ telemetry against a running demo; it does not test a fresh deployment
 or file/network policies. See `docs/security-events.md` for those probes.
 
 The Python suite is `python3 -m unittest discover -s tests` with the dependencies
-in `datastore_ui/requirements.txt`. Vector has separate tests in its config.
+in `src/datastore_ui/requirements.txt`. Vector has separate tests in its config.
 Choose checks appropriate to the change and state any environment limitations.
 
 The Terraform-managed GCP VM is available for native Linux validation. It is an

@@ -1,6 +1,6 @@
 # Milestones
 
-## Product goal and roadmap — updated 2026-12-06
+## Product goal and roadmap
 
 Build a security investigation tool that combines eBPF runtime signals with
 Langfuse traces or instrumented agent-application traces. An investigator should
@@ -19,7 +19,8 @@ Milestones 1–4 retain their historical evidence below. Milestone 5 is complete
 for the bounded local-lab scope and manual TTL agreed below; milestones 6–10
 are tracked below: M6 Docker discovery is implemented; Kubernetes validation
 was deferred by the user on 2026-12-13. M7 is complete for the deterministic
-Docker demo. M7.5 broadens monitoring coverage before M8–10. Complete one agreed
+Docker demo. M7.5 broadens monitoring coverage and remains open alongside initial
+M8 SQL investigations. Complete one agreed
 step at a time. Docker Desktop remains the primary environment;
 Docker-native discovery comes first, followed by local Kubernetes discovery
 validation; production Kubernetes packaging and shared database serving are deferred.
@@ -469,7 +470,8 @@ not a prerequisite for this collection step. See [the agent demo](agent-demo.md)
 A deterministic TestModel run exercises the real tools without a model API call.
 The dedicated agent Python executable and descendants match the observation-only
 file/TCP policies. The UI imports both streams and provides a shared container
-selector with eBPF and OTel/APM tabs. The trace waterfall shows reported timing,
+selector with eBPF and APM tabs. Lab provides SQL over correlated events.
+The trace waterfall shows reported timing,
 tool calls, simulated model requests, and original spans. Container attribution
 is context, not exact span-to-kernel causality. Real model reasoning/provider
 traffic is not yet validated.
@@ -561,12 +563,13 @@ concurrency evaluation remain in M9.
 
 Use editable SQL over trace-scoped `correlated_events` to investigate runtime
 activity alongside tool spans. PR 17 added a starter query for a TCP attempt
-during a file-only tool, deterministic comparisons, and the Investigation tab.
+during a file-only tool, deterministic comparisons, and the Lab query interface.
 Tool expectations are expressed in the query.
 
-Next, investigate permission checks against a designated synthetic secret and
-compare a benign run. Follow with an unexpected outbound TCP attempt and a
-bounded file-to-network sequence.
+The fake-secret workflow and benign document-review comparison were verified
+through the local pipeline and Lab. Continue with an unexpected outbound TCP
+attempt and a bounded file-to-network sequence. Parallel container runs, a live
+model run, and a coverage matrix remain open in M7.5.
 
 **Success criteria**
 
