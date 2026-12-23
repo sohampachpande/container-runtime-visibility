@@ -156,6 +156,56 @@ class TraceTests(unittest.TestCase):
         self.assertEqual([row[-1] for row in run_events(*args)[1]],
                          ['Ambiguous: overlapping observed runs'])
 
+    def test_correlated_events_exposes_tool_matches_and_keeps_stable_evidence(self):
+        capture = batch()
+        resource = capture['resourceSpans'][0]
+        resource['resource']['attributes'].append({
+            'key': 'process.executable.path', 'value': {'stringValue': '/nodejs/bin/node'}})
+        root, tool = resource['scopeSpans'][0]['spans']
+        expected = {**tool, 'spanId': 'c' * 16,
+                    'startTimeUnixNano': root['startTimeUnixNano'] + 3000000,
+                    'endTimeUnixNano': root['startTimeUnixNano'] + 4000000,
+                    'attributes': [{'key': 'gen_ai.tool.name', 'value': {'stringValue': 'fetch_documentation'}}]}
+        resource['scopeSpans'][0]['spans'].append(expected)
+        self.file.write_text(json.dumps(capture) + '\n')
+        self.store.import_latest_traces()
+        self.store.sync_discovery(discovery(self.root / 'docker.json').path)
+        self.store.source.mkdir()
+        records = [event(1)]
+        records[0]['timestamp'] = '2026-10-28T11:59:59Z'
+        for index, time_fraction in enumerate(('001500', '003500', '005500'), 1):
+            attempt = event(1, 'network')
+            attempt['timestamp'] = f'2026-10-28T12:00:00.{time_fraction}Z'
+            attempt['tetragon']['time'] = attempt['timestamp']
+            attempt['network'].update(observation='connect_attempt', protocol='IPPROTO_TCP',
+                                      destination_port=8080 + index)
+            records.append(attempt)
+        (self.store.source / 'events.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in records))
+        self.store.import_latest()
+
+        def results():
+            columns, rows, _ = run_events(self.store, root['traceId'], 'a' * 64, 'test-host',
+                                          root['startTimeUnixNano'], root['endTimeUnixNano'],
+                                          select="SELECT * FROM correlated_events WHERE event_kind = 'tcp_connect_attempt' ORDER BY offset_ms")
+            return [dict(zip(columns, row)) for row in rows]
+
+        first = results()
+        self.assertEqual([row['tool_name'] for row in first], ['read_document', 'fetch_documentation', None])
+        self.assertEqual([row['tool_span_matches'] for row in first], [1, 1, 0])
+        self.assertEqual([row['overlapping_runs'] for row in first], [0, 0, 0])
+        self.assertEqual(first[0]['span_id'], tool['spanId'])
+        self.assertEqual(first[0]['target'], '127.0.0.1:8081')
+        self.store.import_latest()
+        self.store.import_latest_traces()
+        self.assertEqual(results(), first)
+        resource['scopeSpans'][0]['spans'].append({**tool, 'spanId': 'd' * 16})
+        self.file.write_text(json.dumps(capture) + '\n')
+        self.store.import_latest_traces()
+        overlap = next(row for row in results() if row['event_id'] == first[0]['event_id'])
+        self.assertEqual(overlap['tool_span_matches'], 2)
+        self.assertIsNone(overlap['span_id'])
+        self.assertIsNone(overlap['tool_name'])
+
     def test_duplicate_retry_growth_partial_tail_and_original_preservation(self):
         first = batch()
         partial = json.dumps(batch('b' * 12, '2' * 32))

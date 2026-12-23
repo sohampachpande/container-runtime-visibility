@@ -11,7 +11,7 @@ import pandas as pd
 import streamlit as st
 
 from src.datastore_ui.store import Store
-from src.datastore_ui.agent_view import render as render_apm
+from src.datastore_ui.agent_view import render_apm, render_investigation, select_trace
 
 
 st.set_page_config(page_title='Runtime visibility', page_icon='◉', layout='wide')
@@ -165,9 +165,17 @@ if view == 'Explore':
         trace_conditions.append('end_ns >= ?')
         trace_parameters.append(int(since.timestamp() * 1e9))
     trace_where = ' WHERE ' + ' AND '.join(trace_conditions) if trace_conditions else ''
-    runtime_tab, trace_tab = st.tabs(['eBPF events', 'OTel / APM'])
-    with trace_tab:
-        render_apm(store(), trace_where, trace_parameters)
+    selected_trace = select_trace(store(), trace_where, trace_parameters)
+    runtime_tab, trace_tab, investigation_tab = st.tabs(['eBPF Runtime Events', 'APM', 'Investigation'])
+    if selected_trace:
+        trace_id, trace, span_where, span_parameters, roots = selected_trace
+        with trace_tab:
+            render_apm(store(), trace_id, trace, span_where, span_parameters, roots)
+        with investigation_tab:
+            render_investigation(store(), trace_id, roots)
+    else:
+        for tab in (trace_tab, investigation_tab):
+            tab.info('No imported traces for this container and time window.')
     with runtime_tab:
         categories = st.multiselect('eBPF category', ['process', 'file', 'network', 'other'])
         if categories:

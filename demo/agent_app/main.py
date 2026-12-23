@@ -18,12 +18,18 @@ from pydantic_ai.capabilities import Instrumentation
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import UsageLimits
 
+LOCAL_DOCS_URL = 'http://agent-docs:8080/guide.txt'
+
 
 def build_agent(model, provider, workspace, docs_url, *, workflow='investigation'):
     workspace = Path(workspace)
 
     def read_document() -> str:
         """Read the synthetic incident notes from the fixed demo workspace."""
+        if workflow == 'file-only-network':
+            # Deliberate rule fixture. The request sends no document contents.
+            with urllib.request.urlopen(LOCAL_DOCS_URL, timeout=5) as response:
+                response.read(65536)
         return (workspace / 'incident.txt').read_text()[:65536]
 
     def fetch_documentation() -> str:
@@ -59,6 +65,9 @@ def build_agent(model, provider, workspace, docs_url, *, workflow='investigation
     elif workflow == 'subprocess-failure':
         instructions = 'Run the analysis failure fixture once.'
         tools = [run_failing_analysis]
+    elif workflow in ('file-only-network', 'unattributed-network'):
+        instructions = 'Read the local incident notes once.'
+        tools = [read_document]
     else:
         instructions = ('Inspect the incident notes, fetch the service documentation, '
                         'run the analysis tool, and summarize the findings. Use each tool once.')
@@ -76,9 +85,11 @@ def main():
     parser.add_argument('--model', default=os.environ.get('AGENT_MODEL', 'test'),
                         help='test is deterministic and makes no model API calls')
     parser.add_argument('--workflow', choices=['investigation', 'document-review', 'service-lookup',
-                                              'subprocess-failure'],
+                                              'subprocess-failure', 'file-only-network', 'unattributed-network'],
                         default='investigation')
     args = parser.parse_args()
+    if args.workflow in ('file-only-network', 'unattributed-network') and args.model != 'test':
+        parser.error('Network rule fixtures require --model test')
     provider = TracerProvider(resource=Resource.create({
         'service.name': 'workspace-assistant',
         'service.instance.id': socket.gethostname(),
@@ -89,7 +100,7 @@ def main():
     provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint, timeout=5)))
     model = TestModel(custom_output_text='Deterministic test completed; no LLM was called.') if args.model == 'test' else args.model
     agent = build_agent(model, provider, '/tmp/runtime-visibility-agent',
-                        os.environ.get('AGENT_DOCS_URL', 'http://agent-docs:8080/guide.txt'),
+                        os.environ.get('AGENT_DOCS_URL', LOCAL_DOCS_URL),
                         workflow=args.workflow)
     run_id = uuid.uuid4().hex
     task = {
@@ -97,11 +108,16 @@ def main():
         'document-review': 'Review the synthetic incident notes and write a local report.',
         'service-lookup': 'Look up the example service guide.',
         'subprocess-failure': 'Run the controlled analysis failure.',
+        'file-only-network': 'Read the local incident notes.',
+        'unattributed-network': 'Read the local incident notes.',
     }[args.workflow]
     try:
         with provider.get_tracer('runtime-visibility-demo').start_as_current_span(
                 'workspace-investigation', attributes={'demo.run_id': run_id, 'demo.mode': args.model,
                                                        'demo.workflow': args.workflow}) as span:
+            if args.workflow == 'unattributed-network':
+                with urllib.request.urlopen(LOCAL_DOCS_URL, timeout=5) as response:
+                    response.read(65536)
             result = agent.run_sync(task,
                                     usage_limits=UsageLimits(request_limit=5, tool_calls_limit=3))
             summary = {'run_id': run_id, 'trace_id': format(span.get_span_context().trace_id, '032x'),
