@@ -63,9 +63,9 @@ Process arguments, file paths, and original events can contain sensitive data.
   Removed instances stay in discovery history for attribution and can be
   investigated with SQL. Without a project setting, **All containers** and
   **Unattributed evidence** expose broader or unmatched evidence. Explore has
-  **eBPF Runtime Events**, **APM**, and **Investigation** tabs. All three share the container
-  and time filters. **APM** and **Investigation** share the trace selector, and the
-  category filter affects only **eBPF Runtime Events**.
+  **eBPF Runtime Events** and **APM** tabs. The top-level **Lab** shares the
+  container, time, and trace selectors with Explore. The category filter affects
+  only **eBPF Runtime Events**.
   Time windows are relative to the latest imported event or span for that
   container, so old captures stay useful. Discovery health refreshes every
   10 seconds; choose Import latest to refresh evidence. Times are UTC.
@@ -74,9 +74,13 @@ Process arguments, file paths, and original events can contain sensitive data.
   Simulated model requests are labeled. Span attribution requires an unambiguous
   Docker identity; container co-location does not prove span-to-kernel causality.
   See [the agent demo](agent-demo.md#container-investigation-dashboard).
-- **Investigation** provides editable SQL over `correlated_events` for the selected
-  trace. The starter query looks for TCP attempts during file-only tools. The
-  table and row count reflect the submitted query.
+- **Lab** provides editable SQL over `correlated_events` for the selected
+  trace. Choose a shipped template for file-only tools making TCP attempts,
+  fake-secret permission checks, all correlated events, or process links and
+  ancestry, including the SQL that derives the process links. Each template keeps
+  its own draft while the browser session is active. The table and row count
+  reflect the submitted query. Save a named query with its current result snapshot
+  and trace ID in the datastore volume. Saved queries can be loaded into the editor.
 - Category counts, an event timeline, and top TCP destinations summarize the
   selection. The timeline shows at most 500 time/category groups; the table
   shows the latest 200 matching file/network/other events. The process table

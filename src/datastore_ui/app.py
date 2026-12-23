@@ -92,8 +92,8 @@ if total == 0:
 else:
     st.caption(f"{total:,} stored records · Latest imported event: {summary.iloc[0]['latest_event']} · Times shown in UTC")
 
-view = st.radio('View', ['Explore', 'SQL'], horizontal=True, key='view', label_visibility='collapsed')
-if view == 'Explore':
+view = st.radio('View', ['Explore', 'SQL', 'Lab'], horizontal=True, key='view', label_visibility='collapsed')
+if view in ('Explore', 'Lab'):
     project = os.environ.get('MONITORED_COMPOSE_PROJECT', '')
     service = os.environ.get('MONITORED_COMPOSE_SERVICE', '')
     inventory_filter = 'length(container_id_prefix) = 64 AND matches = 1'
@@ -166,84 +166,88 @@ if view == 'Explore':
         trace_parameters.append(int(since.timestamp() * 1e9))
     trace_where = ' WHERE ' + ' AND '.join(trace_conditions) if trace_conditions else ''
     selected_trace = select_trace(store(), trace_where, trace_parameters)
-    runtime_tab, trace_tab, investigation_tab = st.tabs(['eBPF Runtime Events', 'APM', 'Investigation'])
-    if selected_trace:
-        trace_id, trace, span_where, span_parameters, roots = selected_trace
-        with trace_tab:
-            render_apm(store(), trace_id, trace, span_where, span_parameters, roots)
-        with investigation_tab:
+    if view == 'Lab':
+        if selected_trace:
+            trace_id, _, _, _, roots = selected_trace
             render_investigation(store(), trace_id, roots)
+        else:
+            st.info('No imported traces for this container and time window.')
     else:
-        for tab in (trace_tab, investigation_tab):
-            tab.info('No imported traces for this container and time window.')
-    with runtime_tab:
-        categories = st.multiselect('eBPF category', ['process', 'file', 'network', 'other'])
-        if categories:
-            conditions.append('category IN (' + ','.join('?' for _ in categories) + ')')
-            parameters.extend(categories)
-        where = ' WHERE ' + ' AND '.join(conditions) if conditions else ''
-        counts, _ = frame('SELECT category, count(*) AS records FROM security_events' + where + ' GROUP BY category', parameters)
-        values = dict(zip(counts['category'], counts['records']))
-        for column, category in zip(st.columns(4), ['process', 'file', 'network', 'other']):
-            column.metric(category.title(), int(values.get(category, 0)))
-        st.caption('Counts are exported observations. Permission checks can repeat; TCP attempts do not prove connection success.')
-
-        chart, destinations = st.columns([2, 1])
-        with chart:
-            st.subheader('Events over time')
-            timeline, truncated = frame("SELECT date_trunc('minute', event_time) AS minute, category, count(*) AS records FROM security_events" + where + ' GROUP BY minute, category ORDER BY minute DESC, category', parameters)
-            if not timeline.empty:
-                timeline['time_utc'] = timeline['minute'].dt.strftime('%Y-%m-%d %H:%M UTC')
-                st.altair_chart(alt.Chart(timeline).mark_bar().encode(
-                    x=alt.X('minute:T', title='Time (UTC)', scale=alt.Scale(type='utc')),
-                    y=alt.Y('records:Q', title='Records'), color='category:N',
-                    tooltip=['time_utc:N', 'category:N', 'records:Q']), use_container_width=True)
-                if truncated:
-                    st.caption('Chart limited to the latest 500 time/category groups. Narrow the time window for detail.')
+        runtime_tab, trace_tab = st.tabs(['eBPF Runtime Events', 'APM'])
+        with trace_tab:
+            if selected_trace:
+                trace_id, trace, span_where, span_parameters, roots = selected_trace
+                render_apm(store(), trace_id, trace, span_where, span_parameters, roots)
             else:
-                st.info('No events match these filters.')
-        with destinations:
-            st.subheader('Top TCP destinations')
-            destination_where = where + (' AND ' if conditions else ' WHERE ') + "category = 'network'"
-            top, _ = frame("SELECT coalesce(destination_ip, 'unknown') || ':' || coalesce(CAST(destination_port AS VARCHAR), '?') AS endpoint, count(*) AS attempts FROM security_events" + destination_where + ' GROUP BY endpoint ORDER BY attempts DESC LIMIT 10', parameters)
-            if not top.empty:
-                st.altair_chart(alt.Chart(top).mark_bar().encode(
-                    x=alt.X('attempts:Q', title='Attempts', axis=alt.Axis(tickMinStep=1)),
-                    y=alt.Y('endpoint:N', title=None, sort='-x'),
-                    tooltip=['endpoint:N', 'attempts:Q']), use_container_width=True)
-            else:
-                st.caption('No TCP attempts in this selection.')
+                st.info('No imported traces for this container and time window.')
+        with runtime_tab:
+            categories = st.multiselect('eBPF category', ['process', 'file', 'network', 'other'])
+            if categories:
+                conditions.append('category IN (' + ','.join('?' for _ in categories) + ')')
+                parameters.extend(categories)
+            where = ' WHERE ' + ' AND '.join(conditions) if conditions else ''
+            counts, _ = frame('SELECT category, count(*) AS records FROM security_events' + where + ' GROUP BY category', parameters)
+            values = dict(zip(counts['category'], counts['records']))
+            for column, category in zip(st.columns(4), ['process', 'file', 'network', 'other']):
+                column.metric(category.title(), int(values.get(category, 0)))
+            st.caption('Counts are exported observations. Permission checks can repeat; TCP attempts do not prove connection success.')
 
-        if not categories or 'process' in categories:
-            st.subheader('Process lifecycles')
-            columns, rows, _ = store().lifecycles(where, parameters)
-            processes = pd.DataFrame.from_records(rows, columns=columns)
-            hidden = ['lifecycle_id', 'first_event_id', 'execution_event_id', 'exit_event_id']
-            selected = st.dataframe(processes.drop(columns=hidden), hide_index=True,
-                                    on_select='rerun', selection_mode='single-row', key='processes', width='stretch')
-            st.caption('One row per host/execution identity, never PID alone. No exit observed does not prove a process is still running. Time filtering uses the last lifecycle observation; charts and counters count raw records.')
-            if selected.selection.rows and selected.selection.rows[0] < len(processes):
-                process = processes.iloc[selected.selection.rows[0]]
-                ids = list(dict.fromkeys(value for value in process[hidden[1:]].tolist() if pd.notna(value)))
-                details, _ = frame('SELECT event_type, normalized_event FROM events WHERE event_id IN (' + ','.join('?' for _ in ids) + ') ORDER BY event_time', ids)
-                for _, detail in details.iterrows():
-                    st.write(detail['event_type'])
-                    st.json(json.loads(detail['normalized_event']))
+            chart, destinations = st.columns([2, 1])
+            with chart:
+                st.subheader('Events over time')
+                timeline, truncated = frame("SELECT date_trunc('minute', event_time) AS minute, category, count(*) AS records FROM security_events" + where + ' GROUP BY minute, category ORDER BY minute DESC, category', parameters)
+                if not timeline.empty:
+                    timeline['time_utc'] = timeline['minute'].dt.strftime('%Y-%m-%d %H:%M UTC')
+                    st.altair_chart(alt.Chart(timeline).mark_bar().encode(
+                        x=alt.X('minute:T', title='Time (UTC)', scale=alt.Scale(type='utc')),
+                        y=alt.Y('records:Q', title='Records'), color='category:N',
+                        tooltip=['time_utc:N', 'category:N', 'records:Q']), use_container_width=True)
+                    if truncated:
+                        st.caption('Chart limited to the latest 500 time/category groups. Narrow the time window for detail.')
+                else:
+                    st.info('No events match these filters.')
+            with destinations:
+                st.subheader('Top TCP destinations')
+                destination_where = where + (' AND ' if conditions else ' WHERE ') + "category = 'network'"
+                top, _ = frame("SELECT coalesce(destination_ip, 'unknown') || ':' || coalesce(CAST(destination_port AS VARCHAR), '?') AS endpoint, count(*) AS attempts FROM security_events" + destination_where + ' GROUP BY endpoint ORDER BY attempts DESC LIMIT 10', parameters)
+                if not top.empty:
+                    st.altair_chart(alt.Chart(top).mark_bar().encode(
+                        x=alt.X('attempts:Q', title='Attempts', axis=alt.Axis(tickMinStep=1)),
+                        y=alt.Y('endpoint:N', title=None, sort='-x'),
+                        tooltip=['endpoint:N', 'attempts:Q']), use_container_width=True)
+                else:
+                    st.caption('No TCP attempts in this selection.')
 
-        st.subheader('File, network, and other observations')
-        detail_where = where + (' AND ' if conditions else ' WHERE ') + "category != 'process'"
-        events, _ = frame('SELECT event_id, event_time, category, executable, container_name, file_path, permission_mask, permission_result, destination_ip, destination_port, socket_state, compose_project, compose_service FROM security_events' + detail_where + ' ORDER BY event_time DESC, event_id LIMIT 200', parameters)
-        display_events = events.drop(columns=['event_id']).copy()
-        display_events['permission_mask'] = display_events['permission_mask'].map(permission_mask_label)
-        display_events['permission_result'] = display_events['permission_result'].map(permission_result_label)
-        selection = st.dataframe(display_events, hide_index=True,
-                                 on_select='rerun', selection_mode='single-row', key='events', width='stretch')
-        st.caption('Latest 200 matching records. Select a row to inspect the complete normalized and original event.')
-        if selection.selection.rows:
-            index = selection.selection.rows[0]
-            if index < len(events):
-                detail, _ = frame('SELECT normalized_event FROM events WHERE event_id = ?', [events.iloc[index]['event_id']])
-                st.json(json.loads(detail.iloc[0]['normalized_event']))
+            if not categories or 'process' in categories:
+                st.subheader('Process lifecycles')
+                columns, rows, _ = store().lifecycles(where, parameters)
+                processes = pd.DataFrame.from_records(rows, columns=columns)
+                hidden = ['lifecycle_id', 'first_event_id', 'execution_event_id', 'exit_event_id']
+                selected = st.dataframe(processes.drop(columns=hidden), hide_index=True,
+                                        on_select='rerun', selection_mode='single-row', key='processes', width='stretch')
+                st.caption('One row per host/execution identity, never PID alone. No exit observed does not prove a process is still running. Time filtering uses the last lifecycle observation; charts and counters count raw records.')
+                if selected.selection.rows and selected.selection.rows[0] < len(processes):
+                    process = processes.iloc[selected.selection.rows[0]]
+                    ids = list(dict.fromkeys(value for value in process[hidden[1:]].tolist() if pd.notna(value)))
+                    details, _ = frame('SELECT event_type, normalized_event FROM events WHERE event_id IN (' + ','.join('?' for _ in ids) + ') ORDER BY event_time', ids)
+                    for _, detail in details.iterrows():
+                        st.write(detail['event_type'])
+                        st.json(json.loads(detail['normalized_event']))
+
+            st.subheader('File, network, and other observations')
+            detail_where = where + (' AND ' if conditions else ' WHERE ') + "category != 'process'"
+            events, _ = frame('SELECT event_id, event_time, category, executable, container_name, file_path, permission_mask, permission_result, destination_ip, destination_port, socket_state, compose_project, compose_service FROM security_events' + detail_where + ' ORDER BY event_time DESC, event_id LIMIT 200', parameters)
+            display_events = events.drop(columns=['event_id']).copy()
+            display_events['permission_mask'] = display_events['permission_mask'].map(permission_mask_label)
+            display_events['permission_result'] = display_events['permission_result'].map(permission_result_label)
+            selection = st.dataframe(display_events, hide_index=True,
+                                     on_select='rerun', selection_mode='single-row', key='events', width='stretch')
+            st.caption('Latest 200 matching records. Select a row to inspect the complete normalized and original event.')
+            if selection.selection.rows:
+                index = selection.selection.rows[0]
+                if index < len(events):
+                    detail, _ = frame('SELECT normalized_event FROM events WHERE event_id = ?', [events.iloc[index]['event_id']])
+                    st.json(json.loads(detail.iloc[0]['normalized_event']))
 
 if view == 'SQL':
     st.subheader('Query captured events')

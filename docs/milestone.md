@@ -557,26 +557,29 @@ run is verified, and a coverage matrix records the evidence and any justified
 collector changes. Security rules start in M8. Detection quality and deeper
 concurrency evaluation remain in M9.
 
-## Milestone 8: Explainable security detections
+## Milestone 8: SQL security investigations
 
-Build explicit rules using verified application context and runtime evidence.
-Start with a designated fake-secret permission check, an unexpected outbound TCP
-attempt, and a bounded file-to-network sequence. Add a cross-source rule such as
-network activity associated with a tool whose declared purpose requires only
-local files; declared purpose is application context, not kernel evidence.
+Use editable SQL over trace-scoped `correlated_events` to investigate runtime
+activity alongside tool spans. PR 17 added a starter query for a TCP attempt
+during a file-only tool, deterministic comparisons, and the Investigation tab.
+Tool expectations are expressed in the query.
+
+Next, investigate permission checks against a designated synthetic secret and
+compare a benign run. Follow with an unexpected outbound TCP attempt and a
+bounded file-to-network sequence.
 
 **Success criteria**
 
-1. Findings include rule ID/version, severity and rationale, workload/process
-   identity, available run/span context, and links to supporting source records.
-2. Every rule has triggering and benign tests. Missing traces or uncertain
-   attribution remain unknown; absence of a span is not proof of maliciousness.
-3. Distinguish permission checks from completed reads, TCP attempts from
-   established sessions, and suspicious sequences from proven exfiltration.
-4. Reprocessing evidence does not duplicate findings. Record evaluation windows
-   and make late or incomplete evidence visible.
-5. Findings are queryable in DuckDB and inspectable with their application and
-   kernel context in the local UI. External notifications are not prerequisites.
+1. Queries return supporting event IDs, relevant process and tool context, and
+   timing so the original records can be examined.
+2. Each investigation has repeatable triggering and benign scenarios. Missing
+   or ambiguous attribution remains visible in the correlated evidence.
+3. Describe permission checks, TCP attempts, and event sequences according to
+   what the collected hooks establish.
+4. Re-imports preserve source evidence without duplicates. Explain the selected
+   run window and how late or incomplete evidence changes query results.
+5. Run and edit the investigations in the local UI. Persisted findings, severity,
+   and automated notifications are future design choices.
 
 ## Milestone 9: Attack evaluation and correlation hardening
 

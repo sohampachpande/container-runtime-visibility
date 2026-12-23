@@ -75,6 +75,7 @@ def run_events(store, trace_id, container_id, host, start_ns, end_ns, *, select=
                        WHEN event_type IN ('process_exec', 'process_exit') THEN 'process'
                        ELSE 'other' END) AS category,
                    normalized_event->'process'->>'binary' AS executable,
+                   normalized_event->'parent'->>'exec_id' AS parent_exec_id,
                    CASE WHEN event_type = 'process_exit' THEN
                        TRY_CAST(normalized_event->'tetragon'->'process_exit'->>'status' AS INTEGER)
                    END AS exit_status,
@@ -94,7 +95,7 @@ def run_events(store, trace_id, container_id, host, start_ns, end_ns, *, select=
                     THEN 'tcp_connect_attempt'
                     WHEN e.category = 'file' THEN 'file_permission_check'
                     ELSE e.event_type END AS event_kind,
-               e.exit_status, e.executable, e.file_path, e.permission_mask, e.permission_result,
+               e.exit_status, e.executable, e.parent_exec_id, e.file_path, e.permission_mask, e.permission_result,
                e.destination_ip, e.destination_port,
                coalesce(e.file_path, e.destination_ip || ':' || e.destination_port) AS target,
                e.process_exec_id,
