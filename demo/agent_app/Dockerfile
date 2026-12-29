@@ -8,6 +8,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
 COPY demo/agent_app ./agent_app
 RUN mkdir -p /tmp/runtime-visibility-agent \
     && cp agent_app/fixtures/incident.txt /tmp/runtime-visibility-agent/incident.txt \
+    && printf 'synthetic fixture, no credentials\n' > /tmp/runtime-visibility-agent/fake-secret.txt \
     && chown -R 10001:10001 /tmp/runtime-visibility-agent
 USER 10001:10001
 ENTRYPOINT ["/opt/runtime-agent/python3.12", "-m", "agent_app.main"]

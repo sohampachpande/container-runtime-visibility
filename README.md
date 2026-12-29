@@ -12,10 +12,10 @@ to communicate and coordinate. It raised a practical question: how can we
 observe the system activity behind an agent's actions?
 
 This project builds on my experience with OpenTelemetry (OTel), adding kernel
-and container telemetry as another source of visibility. The longer-term goal
-is to connect that activity to agent runs and tool calls. The dashboard now
-shows runtime evidence for a selected trace. The lab includes OWASP Juice Shop
-and an instrumented Pydantic AI workspace assistant.
+and container telemetry as another source of visibility. The dashboard connects
+runtime evidence to selected agent traces using container identity, process
+ancestry, and timing. The lab includes OWASP Juice Shop and an instrumented
+Pydantic AI workspace assistant.
 
 ## What We Built
 
@@ -40,8 +40,8 @@ socket access. Attribution can resolve late without rewriting original evidence.
    native DuckDB tables. Validation runs in bounded batches; repeated imports
    do not duplicate database records.
 4. **Investigation UI:** a separate container owns DuckDB and provides filters,
-   a trace waterfall, runtime event inspection, process ancestry, and a read-only
-   SQL editor. DuckDB infers the run's root execution using container identity,
+   a trace waterfall, runtime event inspection, process ancestry, and Lab SQL
+   templates with saved query and result snapshots. DuckDB infers the run's root execution using container identity,
    executable, and observed lifetime, then follows Tetragon parent execution IDs.
    Tool associations use timing and overlapping matches remain ambiguous.
 
@@ -49,7 +49,8 @@ socket access. Attribution can resolve late without rewriting original evidence.
 
 **Milestone 5 is complete for the bounded local-lab scope, including manual
 retention. M6 Docker discovery is implemented; Kubernetes validation is deferred.
-M7 includes Docker trace correlation.** See [milestones and verified evidence](docs/milestone.md).
+M7 Docker trace correlation is complete for the deterministic demo. M7.5 remains
+open, and M8 SQL investigations are underway.** See [milestones and verified evidence](docs/milestone.md).
 
 | Area | Current state |
 | --- | --- |
@@ -58,6 +59,7 @@ M7 includes Docker trace correlation.** See [milestones and verified evidence](d
 | Workload discovery | Native Docker inventory/events discover containers automatically. The UI groups native Compose services across replacements/replicas; unmatched evidence is retained. [Identity and limits](docs/process-noise.md). |
 | Operational work | Imports and retention are manual. Bounded rotation, outage/load, process-crash, and disk-full checks passed; automatic retention scheduling, hard quotas, and production-capacity guarantees remain outside acceptance. [Evidence and limits](docs/datastore-ingestion.md#live-storage-acceptance--2026-12-06). |
 | Agent integration | Pydantic AI exports content-excluded OTLP spans to Vector. The deterministic demo verifies the inferred agent execution and observed descendants. Real-model validation remains pending. [Correlation design](docs/ebpf-trace-correlation.md). |
+| Lab | Editable SQL templates query correlated events for a selected trace. Named queries and result snapshots can be saved in the datastore volume. [Lab guide](docs/datastore-ui.md). |
 
 **Instrumented agent:** [Run the Pydantic AI demo and verify OTLP/kernel coverage](docs/agent-demo.md).
 

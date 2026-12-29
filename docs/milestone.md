@@ -1,6 +1,6 @@
 # Milestones
 
-## Product goal and roadmap — updated 2026-12-06
+## Product goal and roadmap
 
 Build a security investigation tool that combines eBPF runtime signals with
 Langfuse traces or instrumented agent-application traces. An investigator should
@@ -19,7 +19,8 @@ Milestones 1–4 retain their historical evidence below. Milestone 5 is complete
 for the bounded local-lab scope and manual TTL agreed below; milestones 6–10
 are tracked below: M6 Docker discovery is implemented; Kubernetes validation
 was deferred by the user on 2026-12-13. M7 is complete for the deterministic
-Docker demo. M7.5 broadens monitoring coverage before M8–10. Complete one agreed
+Docker demo. M7.5 broadens monitoring coverage and remains open alongside initial
+M8 SQL investigations. Complete one agreed
 step at a time. Docker Desktop remains the primary environment;
 Docker-native discovery comes first, followed by local Kubernetes discovery
 validation; production Kubernetes packaging and shared database serving are deferred.
@@ -469,7 +470,8 @@ not a prerequisite for this collection step. See [the agent demo](agent-demo.md)
 A deterministic TestModel run exercises the real tools without a model API call.
 The dedicated agent Python executable and descendants match the observation-only
 file/TCP policies. The UI imports both streams and provides a shared container
-selector with eBPF and OTel/APM tabs. The trace waterfall shows reported timing,
+selector with eBPF and APM tabs. Lab provides SQL over correlated events.
+The trace waterfall shows reported timing,
 tool calls, simulated model requests, and original spans. Container attribution
 is context, not exact span-to-kernel causality. Real model reasoning/provider
 traffic is not yet validated.
@@ -557,26 +559,30 @@ run is verified, and a coverage matrix records the evidence and any justified
 collector changes. Security rules start in M8. Detection quality and deeper
 concurrency evaluation remain in M9.
 
-## Milestone 8: Explainable security detections
+## Milestone 8: SQL security investigations
 
-Build explicit rules using verified application context and runtime evidence.
-Start with a designated fake-secret permission check, an unexpected outbound TCP
-attempt, and a bounded file-to-network sequence. Add a cross-source rule such as
-network activity associated with a tool whose declared purpose requires only
-local files; declared purpose is application context, not kernel evidence.
+Use editable SQL over trace-scoped `correlated_events` to investigate runtime
+activity alongside tool spans. PR 17 added a starter query for a TCP attempt
+during a file-only tool, deterministic comparisons, and the Lab query interface.
+Tool expectations are expressed in the query.
+
+The fake-secret workflow and benign document-review comparison were verified
+through the local pipeline and Lab. Continue with an unexpected outbound TCP
+attempt and a bounded file-to-network sequence. Parallel container runs, a live
+model run, and a coverage matrix remain open in M7.5.
 
 **Success criteria**
 
-1. Findings include rule ID/version, severity and rationale, workload/process
-   identity, available run/span context, and links to supporting source records.
-2. Every rule has triggering and benign tests. Missing traces or uncertain
-   attribution remain unknown; absence of a span is not proof of maliciousness.
-3. Distinguish permission checks from completed reads, TCP attempts from
-   established sessions, and suspicious sequences from proven exfiltration.
-4. Reprocessing evidence does not duplicate findings. Record evaluation windows
-   and make late or incomplete evidence visible.
-5. Findings are queryable in DuckDB and inspectable with their application and
-   kernel context in the local UI. External notifications are not prerequisites.
+1. Queries return supporting event IDs, relevant process and tool context, and
+   timing so the original records can be examined.
+2. Each investigation has repeatable triggering and benign scenarios. Missing
+   or ambiguous attribution remains visible in the correlated evidence.
+3. Describe permission checks, TCP attempts, and event sequences according to
+   what the collected hooks establish.
+4. Re-imports preserve source evidence without duplicates. Explain the selected
+   run window and how late or incomplete evidence changes query results.
+5. Run and edit the investigations in the local UI. Persisted findings, severity,
+   and automated notifications are future design choices.
 
 ## Milestone 9: Attack evaluation and correlation hardening
 

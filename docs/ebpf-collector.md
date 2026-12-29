@@ -6,7 +6,10 @@ Use Tetragon as the host-level eBPF collector for process execution/exit,
 selected file-permission checks, and outbound TCP attempts. OOM collection is
 outside the current pipeline; its standalone exercise remains in `archive/oom/`.
 
-The project focuses on learning eBPF event semantics, runtime visibility, and security analysis. Tetragon's structured JSON and gRPC events retain process and workload context while its tracing policies expose focused kernel hooks. The project builds normalization and investigation around those events; automatic attribution and detection are planned. Enforcement is out of scope.
+The project focuses on eBPF event semantics, runtime visibility, and security
+investigation. Tetragon records process and workload context, and its tracing
+policies expose selected kernel hooks. Docker discovery supplies metadata for
+attribution, and Lab supports SQL investigations. Enforcement is out of scope.
 
 ## Architecture
 
@@ -14,8 +17,8 @@ The collection path has three layers:
 
 1. Tetragon attaches eBPF programs and emits process, syscall, file, network, and other supported runtime events.
 2. Vector receives collector output, normalizes event fields, and routes structured events and low-cardinality metrics.
-3. Manual Compose container selection scopes process events; the local datastore
-   and UI support investigation. Automatic discovery is planned, not implemented.
+3. Docker discovery publishes workload metadata. The datastore and UI use it to
+   attribute and filter observations and correlate them with agent traces.
 
 The normalized envelope retains event time/type, host identity, available
 process/parent objects, Docker ID prefix, event-specific fields, and original
