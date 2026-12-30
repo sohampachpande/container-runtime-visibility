@@ -74,6 +74,22 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(self.store.query('SELECT count(*) FROM events')[1], [(0,)])
         self.assertEqual(list((self.root / 'data' / 'parquet').glob('*.parquet')), [])
 
+    def test_large_snapshot_chunks_retry_and_invalid_tail(self):
+        from unittest.mock import patch
+        records = [event(1), event(2), event(3)]
+        self.source.write_text(''.join(json.dumps(record) + '\n' for record in records))
+        with patch('src.datastore_ui.store.IMPORT_CHUNK_BYTES', 1):
+            results = self.store.import_latest()
+            self.assertEqual(sum(row['inserted_rows'] for row in results), 3)
+            self.assertEqual({path.stem for path in (self.root / 'data' / 'captures').glob('*.jsonl')},
+                             {row['batch_id'] for row in results})
+            self.assertEqual(sum(row['inserted_rows'] for row in self.store.import_latest()), 0)
+            with self.source.open('a') as output:
+                output.write('invalid JSON\n')
+            with self.assertRaises(ValueError):
+                self.store.import_latest()
+            self.assertEqual(self.store.query('SELECT count(*) FROM events')[1], [(3,)])
+
     def test_query_rejects_mutations_multiple_statements_and_local_file_access(self):
         for sql in ('DELETE FROM events', 'CREATE TABLE secret AS SELECT 1',
                     'SELECT 1; SELECT 2', "ATTACH '/tmp/other.duckdb' AS other"):

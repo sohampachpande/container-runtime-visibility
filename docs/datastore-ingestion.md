@@ -52,6 +52,16 @@ Order events with execution identity as well as time when sub-microsecond
 ordering matters. TIMESTAMPTZ represents an instant; its display timezone is
 controlled by the querying session.
 
+For dashboard imports, captures larger than 8 MiB are split on complete line
+boundaries into approximately 8 MiB batches. The importer checks normalized
+envelopes before processing the chunks. Each chunk is published as a capture
+and imported with its own ledger entry, so retries deduplicate completed work
+and the existing retention process can match each capture to its Parquet file.
+An individual line can exceed the target. Each chunk commits separately, so an
+I/O, timestamp conversion, or database error can leave earlier chunks imported;
+retrying resumes safely through deduplication. Temporary snapshot space is
+required for the complete staging file.
+
 Vector normalizes verified file/network fields; the importer preserves them in
 `normalized_event`. Common investigation columns are typed separately. Saved
 [SQL investigations](queries/security-events.sql) query category, execution

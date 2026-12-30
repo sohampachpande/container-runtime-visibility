@@ -10,7 +10,7 @@ import threading
 
 import duckdb
 
-from src.ingestion.ingest_events import EVENT_TABLE, ingest_batch
+from src.ingestion.ingest_events import EVENT_TABLE, ingest_batch, project
 from src.datastore_ui.traces import SPAN_TABLE, SPAN_VIEW, project_spans
 
 
@@ -37,6 +37,8 @@ VIEW = '''CREATE OR REPLACE VIEW security_events AS
     FROM events LEFT JOIN workload_lookup AS lookup
       ON events.host_name = lookup.host_name
      AND events.container_id_prefix = lookup.container_id_prefix'''
+
+IMPORT_CHUNK_BYTES = 8 * 1024 * 1024
 
 LIFECYCLES = '''CREATE OR REPLACE VIEW process_lifecycles AS
     WITH grouped AS (
@@ -179,9 +181,40 @@ class Store:
         results = []
         with self.lock:
             for source in sorted(self.source.glob('*.jsonl')):
-                completed = snapshot(source, self.directory / 'captures')
-                if completed is not None:
-                    results.append(ingest_batch(completed, self.directory / 'parquet', self.database))
+                with tempfile.TemporaryDirectory(dir=self.directory) as temporary:
+                    completed = snapshot(source, Path(temporary))
+                    if completed is None:
+                        continue
+                    if completed.stat().st_size <= IMPORT_CHUNK_BYTES:
+                        published = snapshot(completed, self.directory / 'captures')
+                        results.append(ingest_batch(published, self.directory / 'parquet', self.database))
+                        continue
+                    # Check envelope syntax before publishing or importing any chunk.
+                    with completed.open('rb') as capture:
+                        for number, line in enumerate(capture, 1):
+                            if line.strip():
+                                try:
+                                    project(json.loads(line))
+                                except (ValueError, TypeError) as error:
+                                    raise ValueError(f'{source.name}:{number}: {error}') from error
+                    chunk = Path(temporary) / 'chunk.jsonl'
+                    with completed.open('rb') as capture:
+                        while True:
+                            size = 0
+                            has_records = False
+                            with chunk.open('wb') as output:
+                                while size < IMPORT_CHUNK_BYTES:
+                                    line = capture.readline()
+                                    if not line:
+                                        break
+                                    output.write(line)
+                                    size += len(line)
+                                    has_records = has_records or bool(line.strip())
+                            if not size:
+                                break
+                            if has_records:
+                                published = snapshot(chunk, self.directory / 'captures')
+                                results.append(ingest_batch(published, self.directory / 'parquet', self.database))
         return results
 
     def import_latest_traces(self):

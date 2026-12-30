@@ -541,6 +541,20 @@ and spending cap. Use synthetic inputs, pass credentials outside Git, keep the
 existing request and tool budgets, and bound provider output. Record the actual
 tool choices and outcomes.
 
+**Parallel run evidence.** Two deterministic runs in separate containers held
+their root spans open for three seconds and overlapped by 3,051.5 ms. An
+isolated datastore imported their captured evidence. The fake-secret run showed
+its fixture and incident file checks, while document review showed the incident
+and report checks. Both resolved to their own inferred agent process. The regular
+dashboard import hit its DuckDB memory limit on accumulated staging data, so
+dashboard verification and fresh-stack reproduction remain pending.
+
+The dashboard import was subsequently changed to process large runtime
+snapshots in bounded chunks. On the retained 1.3 GB staging set it imported
+313,141 runtime events and 11 spans. Lab showed four fake-secret checks for
+the first parallel container and zero for the document-review container.
+Fresh-stack reproduction remains pending.
+
 For each workflow, compare its tool outcomes with the raw Tetragon capture,
 normalized records, and dashboard. Record what was visible, missing, or
 ambiguous. Distinguish a missing kernel observation from a gap in policy scope,
