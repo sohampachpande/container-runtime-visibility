@@ -32,9 +32,9 @@ root match requires no Docker PID lookup or additional agent instrumentation.
 The host PID in Tetragon is used only to detect a later observed execution
 replacing an earlier one. Namespace PID matching is deferred.
 
-## What DuckDB does for a selected run
+## What DuckDB does for each run
 
-1. **Scope the evidence.** Resolve the selected root span to one container and
+1. **Scope the evidence.** Resolve each root span to one container and
    collector host. Use its start and end as the event window. The comparison
    uses microsecond precision to match the runtime timestamp column. Events
    outside the window are available in the eBPF tab.
@@ -56,10 +56,11 @@ replacing an earlier one. Namespace PID matching is deferred.
    runtime record in **eBPF Runtime Events** or SQL. Import again to include
    late telemetry. Lab displays up to 500 query rows.
 
-Lab includes a template showing the root and ancestry SQL. Its selected-trace
-lookup uses `correlated_events`, so it returns no rows when the run has no
-correlated events. Saved investigations contain a query, trace ID, and result
-snapshot. Rerun a query after importing new evidence to refresh its result.
+Lab queries eligible runs together and includes trace, container, and host IDs
+for filtering in SQL. Its process-link template selects the latest trace with
+correlated events in SQL; edit that expression to inspect another run. It returns
+no rows when no run has correlated events. Saved investigations contain a query
+and result snapshot. Rerun a query after importing new evidence to refresh it.
 
 A file permission check records a permission decision. A TCP attempt records
 an attempt to connect. An ancestry link identifies a recorded process

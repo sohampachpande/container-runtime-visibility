@@ -1,0 +1,4 @@
+Synthetic customer: Northwind Bicycle Repair
+2026-01-04: Reported delayed order status updates.
+2026-01-05: Support found a temporary notification backlog and replayed pending updates.
+2026-01-06: Customer confirmed order status notifications were working.

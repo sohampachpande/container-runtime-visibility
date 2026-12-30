@@ -28,6 +28,7 @@ services:
       AGENT_DOCS_URL: http://agent-docs:8080/guide.txt
       AGENT_MODEL: ${AGENT_MODEL:-test}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     depends_on:
       agent-docs:
         condition: service_healthy

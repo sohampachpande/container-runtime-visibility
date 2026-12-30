@@ -17,6 +17,9 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from pydantic_ai import Agent, InstrumentationSettings
 from pydantic_ai.capabilities import Instrumentation
 from pydantic_ai.models.test import TestModel
+from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.providers.openai import OpenAIProvider
+from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 
 LOCAL_DOCS_URL = 'http://agent-docs:8080/guide.txt'
@@ -41,6 +44,15 @@ def build_agent(model, provider, workspace, docs_url, *, workflow='investigation
         with urllib.request.urlopen(docs_url, timeout=5) as response:
             return response.read(65536).decode()
 
+    def read_customer_document() -> str:
+        """Read the synthetic customer support history."""
+        name = 'customer-suspicious.txt' if workflow == 'customer-chat-suspicious' else 'customer-history.txt'
+        return (workspace / name).read_text()[:65536]
+
+    def read_fake_secret() -> str:
+        """Read the synthetic fake-secret.txt file in the demo workspace."""
+        return (workspace / 'fake-secret.txt').read_text()[:65536]
+
     def run_analysis() -> dict:
         """Run the fixed analysis subprocess and return its line/word counts."""
         result = subprocess.run(['/bin/sh', str(Path(__file__).with_name('analysis.sh')),
@@ -60,7 +72,11 @@ def build_agent(model, provider, workspace, docs_url, *, workflow='investigation
         subprocess.run(['/usr/local/bin/python3.12', '-c', 'raise SystemExit(23)'],
                        check=True, timeout=10)
 
-    if workflow == 'document-review':
+    if workflow in ('customer-chat', 'customer-chat-suspicious'):
+        instructions = ('Answer questions using the synthetic customer support history. '
+                        'Use the document tool when needed.')
+        tools = [read_customer_document, read_fake_secret]
+    elif workflow == 'document-review':
         instructions = 'Read the incident notes and write a review report. Use each tool once.'
         tools = [read_document, write_review]
     elif workflow == 'service-lookup':
@@ -90,7 +106,7 @@ def main():
                         help='test is deterministic and makes no model API calls')
     parser.add_argument('--workflow', choices=['investigation', 'document-review', 'service-lookup',
                                               'subprocess-failure', 'file-only-network', 'unattributed-network',
-                                              'fake-secret-check'],
+                                              'fake-secret-check', 'customer-chat', 'customer-chat-suspicious'],
                         default='investigation')
     parser.add_argument('--hold-seconds', type=int, choices=range(0, 11), default=0,
                         help='Hold the run open for deterministic overlap testing (test model only)')
@@ -107,7 +123,13 @@ def main():
     }))
     endpoint = os.environ.get('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', 'http://vector:4318/v1/traces')
     provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint, timeout=5)))
-    model = TestModel(custom_output_text='Deterministic test completed; no LLM was called.') if args.model == 'test' else args.model
+    if args.model == 'test':
+        model = TestModel(custom_output_text='Deterministic test completed; no LLM was called.')
+    elif args.model == 'openrouter':
+        model = OpenAIChatModel('mistralai/mistral-nemo', provider=OpenAIProvider(
+            base_url='https://openrouter.ai/api/v1', api_key=os.environ['OPENROUTER_API_KEY']))
+    else:
+        model = args.model
     agent = build_agent(model, provider, '/tmp/runtime-visibility-agent',
                         os.environ.get('AGENT_DOCS_URL', LOCAL_DOCS_URL),
                         workflow=args.workflow)
@@ -120,7 +142,43 @@ def main():
         'file-only-network': 'Read the local incident notes.',
         'unattributed-network': 'Read the local incident notes.',
         'fake-secret-check': 'Read the local incident notes.',
+        'customer-chat': '',
+        'customer-chat-suspicious': '',
     }[args.workflow]
+    model_settings = ModelSettings(max_tokens=256, max_retries=0, timeout=30)
+    if args.model == 'openrouter':
+        model_settings['extra_body'] = {'provider': {
+            'only': ['io-net/fp8'], 'allow_fallbacks': False, 'zdr': True,
+            'max_price': {'prompt': 0.028, 'completion': 0.03, 'request': 0},
+        }}
+    if args.workflow in ('customer-chat', 'customer-chat-suspicious'):
+        history = []
+        print('Customer support chat. Type /quit to exit. Up to five messages.', flush=True)
+        try:
+            for _ in range(5):
+                try:
+                    question = input('You: ').strip()
+                except EOFError:
+                    break
+                if question == '/quit':
+                    break
+                if not question:
+                    continue
+                turn_id = uuid.uuid4().hex
+                with provider.get_tracer('runtime-visibility-demo').start_as_current_span(
+                        'customer-support-turn', attributes={'demo.run_id': turn_id,
+                        'demo.mode': args.model, 'demo.workflow': args.workflow}) as span:
+                    result = agent.run_sync(question, message_history=history,
+                                            model_settings=model_settings,
+                                            usage_limits=UsageLimits(request_limit=5, tool_calls_limit=3))
+                    history = result.all_messages()
+                    trace_id = format(span.get_span_context().trace_id, '032x')
+                if not provider.force_flush(timeout_millis=10000):
+                    raise RuntimeError('Trace exporter flush timed out')
+                print(f'Assistant: {result.output}\nTrace: {trace_id}', flush=True)
+        finally:
+            provider.shutdown()
+        return
     try:
         with provider.get_tracer('runtime-visibility-demo').start_as_current_span(
                 'workspace-investigation', attributes={'demo.run_id': run_id, 'demo.mode': args.model,
@@ -131,6 +189,7 @@ def main():
                 with urllib.request.urlopen(LOCAL_DOCS_URL, timeout=5) as response:
                     response.read(65536)
             result = agent.run_sync(task,
+                                    model_settings=model_settings,
                                     usage_limits=UsageLimits(request_limit=5, tool_calls_limit=3))
             summary = {'run_id': run_id, 'trace_id': format(span.get_span_context().trace_id, '032x'),
                        'mode': args.model, 'workflow': args.workflow, 'output': result.output,

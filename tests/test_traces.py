@@ -8,7 +8,7 @@ import time
 import unittest
 
 from src.datastore_ui.store import Store
-from src.datastore_ui.correlation import run_events
+from src.datastore_ui.correlation import all_run_events, run_events
 from src.discovery.docker_discovery import Inventory
 from src.ingestion.retain_events import retain
 from test_datastore_ui import event
@@ -105,6 +105,9 @@ class TraceTests(unittest.TestCase):
                                    'ui-test:2': 'Observed descendant',
                                    'ui-test:3': 'Observed descendant',
                                    'ui-test:4': 'Container/time candidate'})
+        _, cross_rows, _ = all_run_events(self.store,
+            "SELECT process_exec_id, process_link FROM correlated_events WHERE trace_id = '" + root['traceId'] + "'")
+        self.assertEqual(dict(cross_rows), by_exec)
 
         records.append(execution(5, '/agent', 50, before))
         import_records()
@@ -155,6 +158,9 @@ class TraceTests(unittest.TestCase):
         self.store.import_latest_traces()
         self.assertEqual([row[-1] for row in run_events(*args)[1]],
                          ['Ambiguous: overlapping observed runs'])
+        _, cross_rows, _ = all_run_events(
+                self.store, "SELECT association, overlapping_runs FROM correlated_events WHERE trace_id = '" + root['traceId'] + "'")
+        self.assertEqual(cross_rows, [('Ambiguous: overlapping observed runs', 1)])
 
     def test_correlated_events_exposes_tool_matches_and_keeps_stable_evidence(self):
         capture = batch()
@@ -205,6 +211,34 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(overlap['tool_span_matches'], 2)
         self.assertIsNone(overlap['span_id'])
         self.assertIsNone(overlap['tool_name'])
+
+    def test_cross_trace_query_preserves_per_run_correlation(self):
+        captures = [batch(), batch('b' * 12, '2' * 32, 'read_fake_secret')]
+        self.file.write_text(''.join(json.dumps(value) + '\n' for value in captures))
+        self.store.import_latest_traces()
+        self.store.sync_discovery(discovery(self.root / 'docker.json').path)
+        self.store.source.mkdir()
+        records = []
+        for index, prefix in enumerate(('a', 'b'), 1):
+            record = event(index, 'file')
+            record['container']['id_prefix'] = prefix * 31
+            record['timestamp'] = '2026-10-28T12:00:00.001500Z'
+            records.append(record)
+        (self.store.source / 'events.jsonl').write_text(
+            ''.join(json.dumps(record) + '\n' for record in records))
+        self.store.import_latest()
+        columns, rows, _ = all_run_events(self.store, "SELECT trace_id, tool_name, process_link FROM correlated_events ORDER BY trace_id")
+        self.assertEqual(rows, [('1' * 32, 'read_document', 'Container/time candidate'),
+                                ('2' * 32, 'read_fake_secret', 'Container/time candidate')])
+        from src.datastore_ui.agent_view import QUERY_TEMPLATES
+        for template in QUERY_TEMPLATES.values():
+            all_run_events(self.store, template)
+        for capture, identity in zip(captures, ('a' * 64, 'b' * 64)):
+            root = capture['resourceSpans'][0]['scopeSpans'][0]['spans'][0]
+            query = "SELECT trace_id, tool_name, process_link FROM correlated_events"
+            _, scoped, _ = run_events(self.store, root['traceId'], identity, 'test-host',
+                                      root['startTimeUnixNano'], root['endTimeUnixNano'], select=query)
+            self.assertIn(scoped[0], rows)
 
     def test_duplicate_retry_growth_partial_tail_and_original_preservation(self):
         first = batch()
