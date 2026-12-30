@@ -4,7 +4,7 @@
 
 Use Tetragon as the host-level eBPF collector for process execution/exit,
 selected file-permission checks, and outbound TCP attempts. OOM collection is
-outside the current pipeline; its standalone exercise remains in `archive/oom/`.
+outside the current pipeline; its [standalone exercise](https://github.com/sohampachpande/container-runtime-visibility/blob/archive/gcp/archive/oom/debugging-workflow.md) is preserved on `archive/gcp`.
 
 The project focuses on eBPF event semantics, runtime visibility, and security
 investigation. Tetragon records process and workload context, and its tracing
