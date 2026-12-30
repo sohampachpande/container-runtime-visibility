@@ -249,6 +249,27 @@ The last two workflows are test-only fixtures that make a fixed local request
 without sending document contents. The SQL result includes supporting event
 IDs when projected. Use **eBPF Runtime Events** to inspect the runtime capture.
 
+### Parallel deterministic runs
+
+Build the agent image, then start both workflows concurrently. The bounded hold
+keeps their root spans open for three seconds. Use fresh container names for
+each run.
+
+```sh
+demo_tag=$(date +%s)
+docker compose -p runtime-visibility-desktop -f compose.yaml -f compose.desktop.yaml -f compose.agent.yaml \
+  --profile agent run -T --no-deps --name "parallel-secret-$demo_tag" agent \
+  --model test --workflow fake-secret-check --hold-seconds 3 &
+docker compose -p runtime-visibility-desktop -f compose.yaml -f compose.desktop.yaml -f compose.agent.yaml \
+  --profile agent run -T --no-deps --name "parallel-review-$demo_tag" agent \
+  --model test --workflow document-review --hold-seconds 3 &
+wait
+```
+
+Import telemetry and compare each trace in Lab. The fake-secret path should
+appear only in its container's trace. Check the root span timestamps to confirm
+that the runs overlapped.
+
 ### M8 fake-secret permission check
 
 The agent image contains a disposable synthetic fixture at

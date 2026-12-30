@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import socket
 import subprocess
+import time
 import uuid
 import urllib.request
 
@@ -91,7 +92,11 @@ def main():
                                               'subprocess-failure', 'file-only-network', 'unattributed-network',
                                               'fake-secret-check'],
                         default='investigation')
+    parser.add_argument('--hold-seconds', type=int, choices=range(0, 11), default=0,
+                        help='Hold the run open for deterministic overlap testing (test model only)')
     args = parser.parse_args()
+    if args.hold_seconds and args.model != 'test':
+        parser.error('--hold-seconds requires --model test')
     if args.workflow in ('file-only-network', 'unattributed-network', 'fake-secret-check') and args.model != 'test':
         parser.error('Security fixtures require --model test')
     provider = TracerProvider(resource=Resource.create({
@@ -120,6 +125,8 @@ def main():
         with provider.get_tracer('runtime-visibility-demo').start_as_current_span(
                 'workspace-investigation', attributes={'demo.run_id': run_id, 'demo.mode': args.model,
                                                        'demo.workflow': args.workflow}) as span:
+            if args.hold_seconds:
+                time.sleep(args.hold_seconds)
             if args.workflow == 'unattributed-network':
                 with urllib.request.urlopen(LOCAL_DOCS_URL, timeout=5) as response:
                     response.read(65536)
