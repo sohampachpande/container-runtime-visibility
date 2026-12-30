@@ -12,6 +12,33 @@ import unittest
 
 @unittest.skipUnless(importlib.util.find_spec('pydantic_ai'), 'Run in the agent image with its requirements')
 class AgentAppTests(unittest.TestCase):
+    def test_customer_chat_reads_fixture_and_preserves_history(self):
+        from agent_app.main import build_agent
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+        from pydantic_ai.models.test import TestModel
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            private = 'SYNTHETIC-CUSTOMER-HISTORY'
+            (root / 'customer-history.txt').write_text(private)
+            exporter = InMemorySpanExporter()
+            provider = TracerProvider()
+            provider.add_span_processor(SimpleSpanProcessor(exporter))
+            try:
+                agent = build_agent(TestModel(call_tools=['read_customer_document']),
+                                    provider, root, None, workflow='customer-chat')
+                first = agent.run_sync('Summarize the support history.')
+                second = agent.run_sync('What happened next?', message_history=first.all_messages())
+                self.assertGreater(len(second.all_messages()), len(first.all_messages()))
+                spans = exporter.get_finished_spans()
+                self.assertTrue(any(span.attributes.get('gen_ai.tool.name') == 'read_customer_document'
+                                    for span in spans))
+                self.assertNotIn(private, json.dumps([dict(span.attributes) for span in spans]))
+            finally:
+                provider.shutdown()
+
     def test_document_review_uses_local_tools_and_emits_no_content(self):
         from agent_app.main import build_agent
         from opentelemetry.sdk.trace import TracerProvider

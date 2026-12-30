@@ -59,7 +59,7 @@ open, and M8 SQL investigations are underway.** See [milestones and verified evi
 | Workload discovery | Native Docker inventory/events discover containers automatically. The UI groups native Compose services across replacements/replicas; unmatched evidence is retained. [Identity and limits](docs/process-noise.md). |
 | Operational work | Imports and retention are manual. Bounded rotation, outage/load, process-crash, and disk-full checks passed; automatic retention scheduling, hard quotas, and production-capacity guarantees remain outside acceptance. [Evidence and limits](docs/datastore-ingestion.md#live-storage-acceptance--2026-12-06). |
 | Agent integration | Pydantic AI exports content-excluded OTLP spans to Vector. The deterministic demo verifies the inferred agent execution and observed descendants. Real-model validation remains pending. [Correlation design](docs/ebpf-trace-correlation.md). |
-| Lab | Editable SQL templates query correlated events for a selected trace. Named queries and result snapshots can be saved in the datastore volume. [Lab guide](docs/datastore-ui.md). |
+| Lab | Editable SQL templates query correlated events across runs; SQL controls the scope. Named queries and result snapshots can be saved in the datastore volume. [Lab guide](docs/datastore-ui.md). |
 
 **Instrumented agent:** [Run the Pydantic AI demo and verify OTLP/kernel coverage](docs/agent-demo.md).
 

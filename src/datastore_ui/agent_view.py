@@ -9,10 +9,10 @@ import duckdb
 import pandas as pd
 import streamlit as st
 
-from src.datastore_ui.correlation import run_events
+from src.datastore_ui.correlation import all_run_events
 
 
-FILE_ONLY_NETWORK_SQL = """SELECT offset_ms, tool_name, target, process_link, event_id
+FILE_ONLY_NETWORK_SQL = """SELECT trace_id, event_time, offset_ms, tool_name, target, process_link, event_id
 FROM correlated_events
 WHERE event_kind = 'tcp_connect_attempt'
   AND service_name = 'workspace-assistant'
@@ -20,27 +20,27 @@ WHERE event_kind = 'tcp_connect_attempt'
   AND tool_span_matches = 1
   AND overlapping_runs = 0
   AND process_link IN ('Inferred agent process', 'Observed descendant')
-ORDER BY offset_ms, event_id;"""
+ORDER BY event_time DESC, trace_id, event_id;"""
 
 QUERY_TEMPLATES = {
     'File-only tool making a TCP attempt': FILE_ONLY_NETWORK_SQL,
-    'Fake-secret permission checks': """SELECT offset_ms, tool_name, file_path, permission_mask, permission_result,
+    'Fake-secret permission checks': """SELECT trace_id, event_time, offset_ms, tool_name, file_path, permission_mask, permission_result,
        process_link, tool_span_matches, overlapping_runs, event_id
 FROM correlated_events
 WHERE event_kind = 'file_permission_check'
   AND file_path = '/tmp/runtime-visibility-agent/fake-secret.txt'
-ORDER BY offset_ms, event_id;""",
+ORDER BY event_time DESC, trace_id, event_id;""",
     'All correlated events': """SELECT *
 FROM correlated_events
-ORDER BY offset_ms, event_id;""",
+ORDER BY event_time DESC, trace_id, event_id;""",
     'How process links are derived': """WITH RECURSIVE
--- The selected trace and its uniquely resolved container and host.
+-- Choose a trace in SQL to inspect how its process links are derived.
 bounds AS (
     SELECT s.trace_id, s.discovered_container_id AS container_id, s.host_name,
            s.start_ns // 1000 AS start_us, s.end_ns // 1000 AS end_us,
            s.original->'resource'->'attributes' AS attributes
     FROM agent_spans s
-    WHERE s.trace_id IN (SELECT DISTINCT trace_id FROM correlated_events)
+    WHERE s.trace_id = (SELECT trace_id FROM correlated_events ORDER BY event_time DESC LIMIT 1)
       AND s.parent_span_id IS NULL
     QUALIFY count(*) OVER () = 1
 ),
@@ -103,28 +103,22 @@ SELECT c.offset_ms, c.event_kind, c.executable, c.process_exec_id, c.parent_exec
                 THEN 'Observed descendant'
             ELSE 'Container/time candidate' END AS process_link,
        c.event_id
-FROM correlated_events c
+FROM correlated_events c JOIN bounds b ON c.trace_id = b.trace_id
+  AND c.container_id = b.container_id AND c.host_name = b.host_name
 ORDER BY c.offset_ms, c.event_id;""",
 
 }
 
 
-def render_investigation(store, trace_id, roots):
-    if len(roots) != 1:
-        st.info('Investigation needs one root span in this selection.')
-        return
-    container_id, host, start_ns, end_ns = roots[0]
-    if not container_id or not host:
-        st.info('Investigation needs an unambiguous Docker container identity.')
-        return
-
+def render_investigation(store):
     st.subheader('Lab')
+    st.caption('SQL controls the scope across eligible imported runs. Results are limited to 500 rows.')
     template = st.selectbox('Query template', list(QUERY_TEMPLATES))
     descriptions = {
         'File-only tool making a TCP attempt': 'Find TCP attempts associated with file-only tools.',
         'Fake-secret permission checks': 'Find permission checks on the synthetic secret fixture.',
-        'All correlated events': 'Show runtime observations associated with the selected trace window.',
-        'How process links are derived': 'Inspect the SQL that infers the root process and follows parent execution IDs.',
+        'All correlated events': 'Show runtime observations associated with eligible trace windows.',
+        'How process links are derived': 'Inspect process ancestry for the latest trace; edit the SQL to choose another trace.',
     }
     st.caption(descriptions[template])
     drafts = st.session_state.setdefault('investigation-drafts', {})
@@ -143,8 +137,7 @@ def render_investigation(store, trace_id, roots):
         st.session_state[submitted_key] = sql
     query = st.session_state.get(submitted_key, QUERY_TEMPLATES[template])
     try:
-        columns, rows, truncated = run_events(store, trace_id, container_id, host, start_ns, end_ns,
-                                             select=query)
+        columns, rows, truncated = all_run_events(store, query)
     except (ValueError, duckdb.Error) as error:
         st.error(f'Query failed: {error}')
         return
@@ -167,7 +160,7 @@ def render_investigation(store, trace_id, roots):
                 connection.execute('''INSERT INTO investigations
                     (name, trace_id, sql, columns_json, rows_json, truncated)
                     VALUES (?, ?, ?, ?, ?, ?)''',
-                    [name.strip(), trace_id, query, json.dumps(columns),
+                    [name.strip(), '', query, json.dumps(columns),
                      json.dumps(rows, default=str), int(truncated)])
                 st.success('Investigation saved.')
         saved = connection.execute('''SELECT id, name, trace_id, sql, columns_json,
@@ -179,7 +172,7 @@ def render_investigation(store, trace_id, roots):
         selected = st.selectbox('Saved query and results', list(by_id),
                                 format_func=lambda identity: f'{by_id[identity][1]} · {by_id[identity][7]} UTC')
         item = by_id[selected]
-        st.caption(f'Trace {item[2]} · Saved results')
+        st.caption(f'Trace {item[2]} · Saved results' if item[2] else 'Saved results')
         st.code(item[3], language='sql')
         def load_saved_query():
             drafts[template] = item[3]

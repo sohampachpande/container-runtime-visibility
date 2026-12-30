@@ -63,9 +63,9 @@ Process arguments, file paths, and original events can contain sensitive data.
   Removed instances stay in discovery history for attribution and can be
   investigated with SQL. Without a project setting, **All containers** and
   **Unattributed evidence** expose broader or unmatched evidence. Explore has
-  **eBPF Runtime Events** and **APM** tabs. The top-level **Lab** shares the
-  container, time, and trace selectors with Explore. The category filter affects
-  only **eBPF Runtime Events**.
+  **eBPF Runtime Events** and **APM** tabs. The top-level **Lab** uses SQL
+  to select its scope across imported runs; Explore filters do not apply. The
+  category filter affects only **eBPF Runtime Events**.
   Time windows are relative to the latest imported event or span for that
   container, so old captures stay useful. Discovery health refreshes every
   10 seconds; choose Import latest to refresh evidence. Times are UTC.
@@ -74,13 +74,16 @@ Process arguments, file paths, and original events can contain sensitive data.
   Simulated model requests are labeled. Span attribution requires an unambiguous
   Docker identity; container co-location does not prove span-to-kernel causality.
   See [the agent demo](agent-demo.md#container-investigation-dashboard).
-- **Lab** provides editable SQL over `correlated_events` for the selected
-  trace. Choose a shipped template for file-only tools making TCP attempts,
+- **Lab** provides editable SQL over `correlated_events` across eligible
+  traces. Each row carries its trace, container, and host; filter these in SQL.
+  Rows require one root span and an unambiguous workload identity and represent
+  candidate evidence during that run, not proof of causation. Choose a shipped template for file-only tools making TCP attempts,
   fake-secret permission checks, all correlated events, or process links and
   ancestry, including the SQL that derives the process links. Each template keeps
   its own draft while the browser session is active. The table and row count
   reflect the submitted query. Save a named query with its current result snapshot
-  and trace ID in the datastore volume. Saved queries can be loaded into the editor.
+  in the datastore volume. Saved queries can be loaded into the editor. Older
+  snapshots retain their original trace ID.
   Snapshots contain at most 500 rows and remain separate from telemetry retention.
 - Category counts, an event timeline, and top TCP destinations summarize the
   selection. The timeline shows at most 500 time/category groups; the table
